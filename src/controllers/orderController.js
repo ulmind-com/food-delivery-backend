@@ -1,5 +1,23 @@
 const Order = require('../models/Order');
 
+const { calculateDeliveryFee } = require('../utils/distanceService');
+
+// @desc    Calculate delivery fee
+// @route   POST /api/orders/calc-fee
+// @access  Public
+const calcFee = (req, res, next) => {
+    try {
+        const { lat, lng } = req.body;
+        const result = calculateDeliveryFee(lat, lng);
+        res.json(result);
+    } catch (error) {
+        if (error.message.includes('too far')) {
+            res.status(400);
+        }
+        next(error);
+    }
+};
+
 // @desc    Create new order
 // @route   POST /api/orders
 // @access  Private
@@ -29,6 +47,14 @@ const addOrderItems = async (req, res, next) => {
             });
 
             const createdOrder = await order.save();
+
+            // Send Order Confirmation Email
+            const { sendOrderConfirmation } = require('../utils/emailService');
+            const User = require('../models/User');
+            const user = await User.findById(req.user._id);
+            if (user) {
+                sendOrderConfirmation(user.email, createdOrder);
+            }
 
             res.status(201).json(createdOrder);
         }
@@ -97,6 +123,14 @@ const updateOrderStatus = async (req, res, next) => {
 
             order.orderStatus = newStatus;
             const updatedOrder = await order.save();
+
+            // Emit event to room
+            const io = req.app.get('io');
+            io.to(`order_${order._id}`).emit('orderStatusUpdated', {
+                status: newStatus,
+                orderId: order._id,
+            });
+
             res.json(updatedOrder);
         } else {
             res.status(404);
@@ -112,4 +146,5 @@ module.exports = {
     getMyOrders,
     getOrders,
     updateOrderStatus,
+    calcFee,
 };

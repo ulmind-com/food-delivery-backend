@@ -33,6 +33,10 @@ const userSchema = new mongoose.Schema(
                 state: String,
                 postalCode: String,
                 country: String,
+                coordinates: {
+                    lat: Number,
+                    lng: Number
+                }
             },
         ],
         isActive: {
