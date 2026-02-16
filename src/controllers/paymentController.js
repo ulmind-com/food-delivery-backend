@@ -1,12 +1,8 @@
-const Razorpay = require('razorpay');
+const razorpay = require('../utils/payment');
 const crypto = require('crypto');
 const Order = require('../models/Order');
 
-// Initialize Razorpay
-const razorpay = new Razorpay({
-    key_id: process.env.RAZORPAY_KEY_ID,
-    key_secret: process.env.RAZORPAY_KEY_SECRET,
-});
+// Razorpay initialized in utils/payment.js
 
 // @desc    Create Razorpay Order
 // @route   POST /api/payment/create-order
