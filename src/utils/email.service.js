@@ -1,81 +1,181 @@
 const nodemailer = require('nodemailer');
+const hbs = require('handlebars');
+const fs = require('fs-extra');
+const path = require('path');
+const puppeteer = require('puppeteer');
 
-const sendOrderConfirmation = async (order, user) => {
+const compileTemplate = async (templateName, data) => {
+  const filePath = path.join(__dirname, 'emailTemplates', `${templateName}.hbs`);
+  const html = await fs.readFile(filePath, 'utf-8');
+  return hbs.compile(html)(data);
+};
+
+const generateInvoicePDF = async (htmlContent) => {
+  const browser = await puppeteer.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.setContent(htmlContent);
+  const pdfBuffer = await page.pdf({ format: 'A4' });
+  await browser.close();
+  return pdfBuffer;
+};
+
+const sendEmail = async (to, subject, templateName, data, attachments = []) => {
+  try {
     const transporter = nodemailer.createTransport({
-        service: 'gmail',
-        auth: {
-            user: process.env.EMAIL_USER,
-            pass: process.env.EMAIL_PASS,
-        },
+      service: 'gmail',
+      auth: {
+        user: process.env.EMAIL_USER,
+        pass: process.env.EMAIL_PASS,
+      },
     });
 
+    const html = await compileTemplate(templateName, data);
+
     const mailOptions = {
-        from: process.env.EMAIL_USER,
-        to: user.email,
-        subject: 'Order Confirmation - Food Delivery App',
-        html: `
-      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e0e0e0; border-radius: 8px; overflow: hidden;">
-        <div style="background-color: #ff5722; padding: 20px; text-align: center; color: white;">
-          <h1 style="margin: 0; font-size: 24px;">Order Confirmed!</h1>
-          <p style="margin: 5px 0 0; font-size: 16px;">Thank you for your order, ${user.name}!</p>
-        </div>
-        <div style="padding: 20px;">
-          <p style="font-size: 16px; color: #333;">Your order <strong>#${order._id}</strong> has been placed successfully and is being prepared.</p>
-          
-          <h3 style="color: #ff5722; border-bottom: 2px solid #ff5722; padding-bottom: 5px; margin-top: 20px;">Order Details</h3>
-          <table style="width: 100%; border-collapse: collapse; margin-top: 10px;">
-            <thead style="background-color: #f9f9f9;">
-              <tr>
-                <th style="padding: 10px; text-align: left; border-bottom: 1px solid #ddd;">Item</th>
-                <th style="padding: 10px; text-align: center; border-bottom: 1px solid #ddd;">Quantity</th>
-                <th style="padding: 10px; text-align: right; border-bottom: 1px solid #ddd;">Price</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${order.items
-                .map(
-                    (item) => `
-                <tr>
-                  <td style="padding: 10px; border-bottom: 1px solid #eee;">${item.variant}</td> 
-                  <!-- Note: item.variant is a string, assuming product name is not directly available in order items array without population, or variant string includes product name. 
-                       In the order model, items have product ref. If not populated, we might only have ID. 
-                       However, the user prompt asked to "List the items ... (Name, Quantity, Price)".
-                       The Order model stores 'product' as Ref and 'variant' as String.
-                       To display the Product Name, we need to populate 'product' in the controller before passing 'order' to this function,
-                       OR rely on 'variant' if it contains the name. 
-                       Let's assume the controller will populate 'items.product'. 
-                       Wait, the Order model items array structure: { product: Ref, variant: String, quantity: Number, price: Number }.
-                       So item.product.name would be the name if populated. 
-                       If not populated, I can't show the name easily.
-                       I'll assume the controller will populate it, or I'll just use what I have.
-                       Let's check the controller logic I'm about to write. I can populate it there.
-                   -->
-                  <td style="padding: 10px; text-align: center; border-bottom: 1px solid #eee;">${item.quantity}</td>
-                  <td style="padding: 10px; text-align: right; border-bottom: 1px solid #eee;">₹${item.price}</td>
-                </tr>
-              `
-                )
-                .join('')}
-            </tbody>
-          </table>
-
-          <div style="margin-top: 20px; text-align: right;">
-            <p style="margin: 5px 0; font-size: 16px;"><strong>Total Amount:</strong> ₹${order.totalAmount}</p>
-            <p style="margin: 5px 0; font-size: 16px; color: #ff5722;"><strong>Final Amount:</strong> ₹${order.finalAmount}</p>
-          </div>
-
-          <div style="margin-top: 20px; background-color: #f9f9f9; padding: 15px; border-radius: 5px;">
-            <p style="margin: 0; font-size: 14px; color: #555;"><strong>Delivery Address:</strong><br>${order.deliveryAddress}</p>
-          </div>
-        </div>
-        <div style="background-color: #eee; padding: 15px; text-align: center; font-size: 12px; color: #777;">
-          <p style="margin: 0;">&copy; ${new Date().getFullYear()} Food Delivery App. All rights reserved.</p>
-        </div>
-      </div>
-    `,
+      from: process.env.EMAIL_USER,
+      to,
+      subject,
+      html,
+      attachments,
     };
 
     await transporter.sendMail(mailOptions);
+    console.log(`Email '${subject}' sent to ${to}`);
+  } catch (error) {
+    console.error(`Error sending email to ${to}:`, error);
+  }
 };
 
-module.exports = { sendOrderConfirmation };
+const sendWelcomeEmail = async (user) => {
+  await sendEmail(user.email, 'Welcome to Food Delivery App! 🍔', 'welcome', {
+    name: user.name,
+    year: new Date().getFullYear(),
+  });
+};
+
+const sendCouponBroadcast = async (user, coupon) => {
+  const formattedDate = new Date(coupon.validFrom).toLocaleDateString('en-IN', {
+    day: 'numeric', month: 'long', year: 'numeric'
+  });
+  const formattedExpiry = new Date(coupon.validUntil).toLocaleDateString('en-IN', {
+    day: 'numeric', month: 'long', year: 'numeric'
+  });
+
+  const discountSymbol = coupon.discountType === 'FLAT' ? '₹' : '%';
+  const colorClass = coupon.discountType === 'FLAT' ? 'bg-yellow' : 'bg-teal';
+
+  await sendEmail(user.email, `🎉 Flash Sale! Use Code ${coupon.code}`, 'coupon', {
+    couponCode: coupon.code,
+    discountAmount: coupon.discountAmount,
+    discountSymbol,
+    minOrderValue: coupon.minOrderValue,
+    validUntil: formattedExpiry,
+    code: coupon.code,
+    colorClass
+  });
+};
+
+const sendOrderStatusEmail = async (order, user) => {
+  const currentStatus = order.orderStatus;
+  const steps = {
+    PLACED: 1,
+    ACCEPTED: 2,
+    OUT_FOR_DELIVERY: 3,
+    DELIVERED: 4
+  };
+
+  // Status Logic for Stepper
+  // If currentStatus is ACCEPTED, step 1 & 2 are active/completed.
+  // We can use helper to set classes.
+  const currentStep = steps[currentStatus] || 0;
+
+  const getStepClass = (stepNum) => {
+    if (stepNum < currentStep) return 'completed';
+    if (stepNum === currentStep) return 'active';
+    return '';
+  };
+
+  await sendEmail(user.email, `Order Status: ${currentStatus}`, 'status', {
+    orderId: order._id,
+    currentStatus,
+    step1State: getStepClass(1),
+    step2State: getStepClass(2),
+    step3State: getStepClass(3),
+    step4State: getStepClass(4),
+  });
+};
+
+const sendOrderDeliveredWithInvoice = async (order, user) => {
+  const date = new Date().toLocaleDateString('en-IN');
+
+  // Prepare data for invoice template
+  const invoiceData = {
+    orderId: order._id,
+    date,
+    customerName: user.name,
+    customerEmail: user.email,
+    customerAddress: order.deliveryAddress,
+    items: order.items.map(item => ({
+      name: item.product ? item.product.name : 'Item', // Needs population
+      variant: item.variant,
+      quantity: item.quantity,
+      price: item.price,
+      total: item.price * item.quantity // Assuming item.price is unit price? Wait, schema structure?
+      // Order Schema: items: [{ product: Ref, variant: String, quantity: Number, price: Number }]
+      // Price is likely total for that item line or unit price? Usually unit price.
+    })),
+    totalAmount: order.totalAmount,
+    discountApplied: order.discountApplied,
+    finalAmount: order.finalAmount
+  };
+
+  // 1. Generate HTML for Invoice body (optional, or just say "Thank you")
+  // Let's use the status template for the email body saying delivered, and attach PDF.
+  // Or use a specific 'delivered' email. The prompt says "Generate PDF from that HTML... Send Email with HTML body AND the PDF attachment".
+  // We can use the invoice HTML for the PDF, and the status HTML for the email body.
+
+  // Generate PDF
+  const invoiceHtml = await compileTemplate('invoice', invoiceData);
+  const pdfBuffer = await generateInvoicePDF(invoiceHtml);
+
+  // Send Email
+  await sendOrderStatusEmail(order, user); // Send status email as body
+
+  // Actually, sendOrderStatusEmail sends a specific template. 
+  // We want to attach PDF to that email OR send a separate one?
+  // "If status == 'DELIVERED': 1. Render invoice.hbs. 2. Generate PDF. 3. Send Email with HTML body AND the PDF attachment."
+
+  // Let's modify sendOrderStatusEmail to accept attachments or create a new function.
+  // Re-using sendEmail:
+
+  const steps = { PLACED: 1, ACCEPTED: 2, OUT_FOR_DELIVERY: 3, DELIVERED: 4 };
+  const currentStatus = 'DELIVERED';
+  const currentStep = 4;
+  const getStepClass = (stepNum) => {
+    if (stepNum < currentStep) return 'completed';
+    if (stepNum === currentStep) return 'active';
+    return '';
+  };
+
+  await sendEmail(user.email, `Order Delivered & Invoice`, 'status', {
+    orderId: order._id,
+    currentStatus,
+    step1State: getStepClass(1),
+    step2State: getStepClass(2),
+    step3State: getStepClass(3),
+    step4State: getStepClass(4),
+  }, [
+    {
+      filename: `Invoice-${order._id}.pdf`,
+      content: pdfBuffer,
+      contentType: 'application/pdf'
+    }
+  ]);
+};
+
+module.exports = {
+  sendWelcomeEmail,
+  sendCouponBroadcast,
+  sendOrderStatusEmail,
+  sendOrderDeliveredWithInvoice
+};

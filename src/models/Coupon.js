@@ -17,9 +17,13 @@ const couponSchema = new mongoose.Schema(
             enum: ['PERCENTAGE', 'FLAT'],
             required: true,
         },
-        discountValue: {
+        discountAmount: {
             type: Number,
             required: true,
+        },
+        minOrderValue: {
+            type: Number,
+            default: 0,
         },
         validFrom: {
             type: Date,
@@ -30,8 +34,12 @@ const couponSchema = new mongoose.Schema(
             required: true,
         },
         usageLimit: {
-            type: Number, // Total number of times this coupon can be used
+            type: Number, // Global limit
             default: null,
+        },
+        userUsageLimit: {
+            type: Number, // Limit per user
+            default: 1,
         },
         isActive: {
             type: Boolean,

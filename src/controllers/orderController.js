@@ -126,10 +126,29 @@ const updateOrderStatus = async (req, res, next) => {
 
             // Emit event to room
             const io = req.app.get('io');
-            io.to(`order_${order._id}`).emit('orderStatusUpdated', {
-                status: newStatus,
-                orderId: order._id,
-            });
+            if (io) {
+                io.to(`order_${order._id}`).emit('orderStatusUpdated', {
+                    status: newStatus,
+                    orderId: order._id,
+                });
+            }
+
+            // Send Email Notification
+            const User = require('../models/User'); // Ensure User model is available
+            // Order customer field is ObjectId, so we need to populate or fetch.
+            // But we can populate in the findById query above.
+            // Let's refetch or populate.
+            const populatedOrder = await Order.findById(order._id).populate('customer').populate('items.product');
+
+            if (populatedOrder && populatedOrder.customer) {
+                const { sendOrderStatusEmail, sendOrderDeliveredWithInvoice } = require('../utils/email.service');
+
+                if (newStatus === 'DELIVERED') {
+                    sendOrderDeliveredWithInvoice(populatedOrder, populatedOrder.customer).catch(err => console.error(err));
+                } else if (['ACCEPTED', 'OUT_FOR_DELIVERY'].includes(newStatus)) {
+                    sendOrderStatusEmail(populatedOrder, populatedOrder.customer).catch(err => console.error(err));
+                }
+            }
 
             res.json(updatedOrder);
         } else {

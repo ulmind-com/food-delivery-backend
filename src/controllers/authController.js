@@ -8,6 +8,8 @@ const generateToken = (id) => {
     });
 };
 
+const { sendWelcomeEmail } = require('../utils/email.service');
+
 // @desc    Register a new user
 // @route   POST /api/auth/register
 // @access  Public
@@ -32,6 +34,9 @@ const registerUser = async (req, res, next) => {
             mobile,
             savedAddresses,
         });
+
+        // Send Welcome Email
+        sendWelcomeEmail(user).catch(err => console.error(err));
 
         if (user) {
             res.status(201).json({
