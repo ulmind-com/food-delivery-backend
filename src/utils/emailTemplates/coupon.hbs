@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="UTF-8">
+    <title>Special Coupon</title>
+    <style>
+        body {
+            font-family: 'Courier New', Courier, monospace;
+            background-color: #f4f4f4;
+            margin: 0;
+            padding: 40px;
+        }
+
+        .ticket {
+            max-width: 600px;
+            margin: 0 auto;
+            background-color: #fff;
+            border-radius: 10px;
+            display: flex;
+            overflow: hidden;
+            position: relative;
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+            filter: drop-shadow(0px 4px 4px rgba(0, 0, 0, 0.25));
+        }
+
+        .left {
+            width: 70%;
+            padding: 30px;
+            color: white;
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+        }
+
+        .right {
+            width: 30%;
+            background-color: #eee;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            border-left: 2px dashed #ccc;
+            position: relative;
+        }
+
+        /* Dynamic Colors using inline styles in the HTML body or specific classes */
+        .bg-yellow {
+            background-color: #FFD700;
+            color: #333;
+        }
+
+        .bg-teal {
+            background-color: #00CED1;
+            color: white;
+        }
+
+        .discount-text {
+            font-size: 36px;
+            font-weight: 800;
+            margin: 0;
+            line-height: 1.2;
+            text-transform: uppercase;
+        }
+
+        .sub-text {
+            font-size: 16px;
+            margin-top: 10px;
+            opacity: 0.9;
+        }
+
+        .barcode {
+            font-family: 'Libre Barcode 39', cursive;
+            font-size: 40px;
+            transform: rotate(-90deg);
+            white-space: nowrap;
+            margin-top: 20px;
+            color: #333;
+            opacity: 0.8;
+        }
+
+        .code-display {
+            font-size: 20px;
+            font-weight: bold;
+            background: white;
+            color: #333;
+            padding: 5px 15px;
+            border-radius: 4px;
+            border: 1px dashed #333;
+            margin-bottom: 10px;
+        }
+
+        .cutout-top,
+        .cutout-bottom {
+            position: absolute;
+            width: 30px;
+            height: 30px;
+            background-color: #f4f4f4;
+            border-radius: 50%;
+            left: 70%;
+            margin-left: -15px;
+        }
+
+        .cutout-top {
+            top: -15px;
+        }
+
+        .cutout-bottom {
+            bottom: -15px;
+        }
+
+        .validity {
+            font-size: 10px;
+            color: #777;
+            margin-top: 10px;
+        }
+    </style>
+    <link href="https://fonts.googleapis.com/css2?family=Libre+Barcode+39&display=swap" rel="stylesheet">
+</head>
+
+<body>
+    <!-- Main Ticket Container -->
+    <div class="ticket">
+        <div class="left {{colorClass}}">
+            <p style="margin: 0; font-size: 14px; text-transform: uppercase; letter-spacing: 2px;">Flash Sale</p>
+            <h1 class="discount-text">{{discountAmount}}{{discountSymbol}} OFF</h1>
+            <p class="sub-text">On your next order over ₹{{minOrderValue}}</p>
+        </div>
+
+        <div class="right">
+            <div class="code-display">{{code}}</div>
+            <!-- Dummy Visual Barcode for Aesthetic -->
+            <div
+                style="height: 40px; width: 100%; background: repeating-linear-gradient(90deg, #333, #333 2px, transparent 2px, transparent 4px);">
+            </div>
+            <p class="validity">Valid until:<br>{{validUntil}}</p>
+        </div>
+
+        <!-- Cutout Effects -->
+        <div class="cutout-top"></div>
+        <div class="cutout-bottom"></div>
+    </div>
+</body>
+
+</html>
