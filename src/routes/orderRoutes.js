@@ -6,6 +6,7 @@ const {
     getOrders,
     updateOrderStatus,
     calcFee,
+    getOrderById,
 } = require('../controllers/orderController');
 const { protect, admin } = require('../middleware/authMiddleware');
 
@@ -87,6 +88,31 @@ router.route('/orders/my-orders').get(protect, getMyOrders);
 
 /**
  * @swagger
+ * /api/orders/{id}:
+ *   get:
+ *     summary: Get order by ID (ObjectId or CustomID)
+ *     tags: [Orders]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: Order ID or CustomID
+ *     responses:
+ *       200:
+ *         description: Order details
+ *       404:
+ *         description: Order not found
+ *       401:
+ *         description: Not authorized
+ */
+router.route('/orders/:id').get(protect, getOrderById);
+
+/**
+ * @swagger
  * /api/orders/calc-fee:
  *   post:
  *     summary: Calculate delivery fee
@@ -145,7 +171,7 @@ router.route('/admin/orders').get(protect, admin, getOrders);
  *         required: true
  *         schema:
  *           type: string
- *         description: Order ID
+ *         description: Order ID or CustomID
  *     requestBody:
  *       required: true
  *       content:

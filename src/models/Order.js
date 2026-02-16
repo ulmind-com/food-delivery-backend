@@ -1,7 +1,12 @@
 const mongoose = require('mongoose');
+const Counter = require('./Counter');
 
 const orderSchema = new mongoose.Schema(
     {
+        customId: {
+            type: String,
+            unique: true,
+        },
         customer: {
             type: mongoose.Schema.Types.ObjectId,
             ref: 'User',
@@ -85,6 +90,23 @@ const orderSchema = new mongoose.Schema(
         timestamps: true,
     }
 );
+
+// Pre-save hook to generate customId
+orderSchema.pre('save', async function () {
+    if (!this.isNew) return;
+
+    try {
+        const counter = await Counter.findOneAndUpdate(
+            { id: 'orderId' },
+            { $inc: { seq: 1 } },
+            { new: true, upsert: true }
+        );
+
+        this.customId = `ORD-${counter.seq}`;
+    } catch (error) {
+        throw error;
+    }
+});
 
 const Order = mongoose.model('Order', orderSchema);
 

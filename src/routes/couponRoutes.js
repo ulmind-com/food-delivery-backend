@@ -3,6 +3,9 @@ const router = express.Router();
 const {
     createCoupon,
     validateCoupon,
+    getCoupons,
+    updateCoupon,
+    deleteCoupon,
 } = require('../controllers/couponController');
 const { protect, admin } = require('../middleware/authMiddleware');
 
@@ -16,6 +19,14 @@ const { protect, admin } = require('../middleware/authMiddleware');
 /**
  * @swagger
  * /api/coupons:
+ *   get:
+ *     summary: Get all coupons (Admin see all, User see active)
+ *     tags: [Coupons]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: List of coupons
  *   post:
  *     summary: Create a new coupon (Admin)
  *     tags: [Coupons]
@@ -62,7 +73,63 @@ const { protect, admin } = require('../middleware/authMiddleware');
  *       403:
  *         description: Not authorized as admin
  */
-router.post('/', protect, admin, createCoupon);
+router.route('/')
+    .get(protect, getCoupons)
+    .post(protect, admin, createCoupon);
+
+/**
+ * @swagger
+ * /api/coupons/{id}:
+ *   put:
+ *     summary: Update a coupon (Admin)
+ *     tags: [Coupons]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         schema:
+ *           type: string
+ *         required: true
+ *         description: Coupon ID
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               code:
+ *                 type: string
+ *               description:
+ *                 type: string
+ *               isActive:
+ *                 type: boolean
+ *     responses:
+ *       200:
+ *         description: Coupon updated
+ *       404:
+ *         description: Coupon not found
+ *   delete:
+ *     summary: Delete a coupon (Admin)
+ *     tags: [Coupons]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         schema:
+ *           type: string
+ *         required: true
+ *         description: Coupon ID
+ *     responses:
+ *       200:
+ *         description: Coupon removed
+ *       404:
+ *         description: Coupon not found
+ */
+router.route('/:id')
+    .put(protect, admin, updateCoupon)
+    .delete(protect, admin, deleteCoupon);
 
 /**
  * @swagger

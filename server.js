@@ -9,7 +9,11 @@ const { Server } = require('socket.io');
 
 // Connect to Database
 if (process.env.NODE_ENV !== 'test') {
-    connectDB();
+    connectDB().then(() => {
+        // Initialize Scheduler
+        const { rescheduleCouponBlasts } = require('./src/utils/schedulerUtils');
+        rescheduleCouponBlasts();
+    });
 }
 
 const PORT = process.env.PORT || 5000;

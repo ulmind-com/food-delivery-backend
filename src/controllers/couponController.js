@@ -142,4 +142,100 @@ const validateCoupon = async (req, res, next) => {
     }
 };
 
-module.exports = { createCoupon, validateCoupon };
+// @desc    Get all coupons
+// @route   GET /api/coupons
+// @access  Private
+const getCoupons = async (req, res, next) => {
+    try {
+        let query = {};
+
+        // If not admin, show only active and valid coupons
+        if (req.user.role !== 'Admin') {
+            const now = new Date();
+            query = {
+                isActive: true,
+                validFrom: { $lte: now },
+                validUntil: { $gte: now },
+            };
+        }
+
+        const coupons = await Coupon.find(query).sort({ validUntil: 1 }); // Sort by expiry
+        res.json(coupons);
+    } catch (error) {
+        next(error);
+    }
+};
+
+// @desc    Update a coupon
+// @route   PUT /api/coupons/:id
+// @access  Private/Admin
+const updateCoupon = async (req, res, next) => {
+    try {
+        const coupon = await Coupon.findById(req.params.id);
+
+        if (!coupon) {
+            res.status(404);
+            throw new Error('Coupon not found');
+        }
+
+        // Update fields
+        const {
+            code,
+            description,
+            discountType,
+            discountAmount,
+            minOrderValue,
+            validFrom,
+            validUntil,
+            usageLimit,
+            userUsageLimit,
+            isActive
+        } = req.body;
+
+        coupon.code = code || coupon.code;
+        coupon.description = description || coupon.description;
+        coupon.discountType = discountType || coupon.discountType;
+        coupon.discountAmount = discountAmount || coupon.discountAmount;
+        coupon.minOrderValue = minOrderValue || coupon.minOrderValue;
+        coupon.validFrom = validFrom || coupon.validFrom;
+        coupon.validUntil = validUntil || coupon.validUntil;
+        coupon.usageLimit = usageLimit !== undefined ? usageLimit : coupon.usageLimit;
+        coupon.userUsageLimit = userUsageLimit !== undefined ? userUsageLimit : coupon.userUsageLimit;
+
+        if (isActive !== undefined) {
+            coupon.isActive = isActive;
+        }
+
+        const updatedCoupon = await coupon.save();
+        res.json(updatedCoupon);
+    } catch (error) {
+        next(error);
+    }
+};
+
+// @desc    Delete a coupon
+// @route   DELETE /api/coupons/:id
+// @access  Private/Admin
+const deleteCoupon = async (req, res, next) => {
+    try {
+        const coupon = await Coupon.findById(req.params.id);
+
+        if (!coupon) {
+            res.status(404);
+            throw new Error('Coupon not found');
+        }
+
+        await coupon.deleteOne();
+        res.json({ message: 'Coupon removed' });
+    } catch (error) {
+        next(error);
+    }
+};
+
+module.exports = {
+    createCoupon,
+    validateCoupon,
+    getCoupons,
+    updateCoupon,
+    deleteCoupon
+};

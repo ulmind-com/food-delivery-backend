@@ -1,5 +1,11 @@
+const mongoose = require('mongoose');
 const User = require('../models/User');
 const Order = require('../models/Order');
+
+// Helper to resolve ID
+const resolveId = (id) => {
+    return mongoose.Types.ObjectId.isValid(id) ? { _id: id } : { customId: id };
+};
 
 // @desc    Get user profile & order stats
 // @route   GET /api/users/profile
@@ -38,13 +44,14 @@ const updateUserProfile = async (req, res, next) => {
             user.name = req.body.name || user.name;
             user.mobile = req.body.mobile || user.mobile;
 
-            // Update address if provided (assuming single address update for simplicity or add to array)
-            // Requirement: "Allow users to update Name/Address"
-            // Let's assume updating the first address or adding if empty, for simplicity in this "Pro" upgrade.
+            // Update profile image if provided (allow empty string to remove)
+            if (req.body.profileImage !== undefined) {
+                user.profileImage = req.body.profileImage;
+            }
+
+            // Update address if provided
             if (req.body.address) {
-                // If body.address is object
                 if (user.savedAddresses.length > 0) {
-                    // Update first one
                     Object.assign(user.savedAddresses[0], req.body.address);
                 } else {
                     user.savedAddresses.push(req.body.address);
@@ -59,10 +66,12 @@ const updateUserProfile = async (req, res, next) => {
 
             res.json({
                 _id: updatedUser._id,
+                customId: updatedUser.customId,
                 name: updatedUser.name,
                 email: updatedUser.email,
                 role: updatedUser.role,
                 mobile: updatedUser.mobile,
+                profileImage: updatedUser.profileImage, // Return updated image URL
                 savedAddresses: updatedUser.savedAddresses,
                 token: req.headers.authorization.split(' ')[1], // Return same token
             });
@@ -75,4 +84,89 @@ const updateUserProfile = async (req, res, next) => {
     }
 };
 
-module.exports = { getUserProfile, updateUserProfile };
+// @desc    Get all users
+// @route   GET /api/users
+// @access  Private/Admin
+const getUsers = async (req, res, next) => {
+    try {
+        const users = await User.find({});
+        res.json(users);
+    } catch (error) {
+        next(error);
+    }
+};
+
+// @desc    Get user by ID
+// @route   GET /api/users/:id
+// @access  Private/Admin
+const getUserById = async (req, res, next) => {
+    try {
+        const user = await User.findOne(resolveId(req.params.id)).select('-password');
+        if (user) {
+            res.json(user);
+        } else {
+            res.status(404);
+            throw new Error('User not found');
+        }
+    } catch (error) {
+        next(error);
+    }
+};
+
+// @desc    Delete user
+// @route   DELETE /api/users/:id
+// @access  Private/Admin
+const deleteUser = async (req, res, next) => {
+    try {
+        const user = await User.findOneAndDelete(resolveId(req.params.id));
+        if (user) {
+            res.json({ message: 'User removed' });
+        } else {
+            res.status(404);
+            throw new Error('User not found');
+        }
+    } catch (error) {
+        next(error);
+    }
+};
+
+// @desc    Update user (Admin)
+// @route   PUT /api/users/:id
+// @access  Private/Admin
+const updateUser = async (req, res, next) => {
+    try {
+        const user = await User.findOne(resolveId(req.params.id));
+
+        if (user) {
+            user.name = req.body.name || user.name;
+            user.email = req.body.email || user.email;
+            user.role = req.body.role || user.role;
+            user.isActive = req.body.isActive !== undefined ? req.body.isActive : user.isActive;
+
+            const updatedUser = await user.save();
+
+            res.json({
+                _id: updatedUser._id,
+                customId: updatedUser.customId,
+                name: updatedUser.name,
+                email: updatedUser.email,
+                role: updatedUser.role,
+                isActive: updatedUser.isActive,
+            });
+        } else {
+            res.status(404);
+            throw new Error('User not found');
+        }
+    } catch (error) {
+        next(error);
+    }
+};
+
+module.exports = {
+    getUserProfile,
+    updateUserProfile,
+    getUsers,
+    getUserById,
+    deleteUser,
+    updateUser,
+};

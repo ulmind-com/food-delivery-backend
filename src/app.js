@@ -65,10 +65,13 @@ const userRoutes = require('./routes/userRoutes');
 const paymentRoutes = require('./routes/paymentRoutes');
 const uploadRoutes = require('./routes/uploadRoutes');
 const reviewRoutes = require('./routes/reviewRoutes');
+const restaurantRoutes = require('./routes/restaurantRoutes');
 const { notFound, errorHandler } = require('./middleware/errorMiddleware');
 
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
+app.use('/api/restaurant', restaurantRoutes);
+app.use('/api/cart', require('./routes/cartRoutes'));
 app.use('/api/categories', categoryRoutes);
 app.use('/api/menu', productRoutes);
 app.use('/api/coupons', couponRoutes);

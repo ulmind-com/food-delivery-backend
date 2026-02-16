@@ -1,8 +1,13 @@
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
+const Counter = require('./Counter');
 
 const userSchema = new mongoose.Schema(
     {
+        customId: {
+            type: String,
+            unique: true,
+        },
         name: {
             type: String,
             required: true,
@@ -19,6 +24,10 @@ const userSchema = new mongoose.Schema(
         mobile: {
             type: String,
             required: true,
+        },
+        profileImage: {
+            type: String, // URL to the uploaded image
+            default: '',
         },
         role: {
             type: String,
@@ -49,19 +58,43 @@ const userSchema = new mongoose.Schema(
     }
 );
 
+// Pre-save hook to generate customId
+userSchema.pre('save', async function () {
+    if (this.isNew) {
+        try {
+            console.log('[Model:User] Generating CustomID...');
+            const counter = await Counter.findOneAndUpdate(
+                { id: 'userId' },
+                { $inc: { seq: 1 } },
+                { new: true, upsert: true }
+            );
+
+            this.customId = `USR-${counter.seq}`;
+            console.log(`[Model:User] CustomID Generated: ${this.customId}`);
+        } catch (error) {
+            console.error('[Model:User] CustomID Generation Error:', error);
+            throw error;
+        }
+    }
+});
+
 // Match user entered password to hashed password in database
 userSchema.methods.matchPassword = async function (enteredPassword) {
     return await bcrypt.compare(enteredPassword, this.password);
 };
 
 // Encrypt password using bcrypt
-userSchema.pre('save', async function (next) {
+userSchema.pre('save', async function () {
     if (!this.isModified('password')) {
-        next();
+        return;
     }
 
-    const salt = await bcrypt.genSalt(10);
-    this.password = await bcrypt.hash(this.password, salt);
+    try {
+        const salt = await bcrypt.genSalt(10);
+        this.password = await bcrypt.hash(this.password, salt);
+    } catch (error) {
+        throw error;
+    }
 });
 
 const User = mongoose.model('User', userSchema);
