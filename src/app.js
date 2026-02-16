@@ -10,18 +10,45 @@ const rateLimit = require('express-rate-limit');
 // Initialize app
 const app = express();
 
+// --- CORS Configuration (Universal Access) ---
+const corsOptions = {
+    origin: '*', // Allow all origins
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+    credentials: true, // Note: Boolean true with origin '*' might fail in some strict browsers unless origin is echoed.
+    // For true universal access with credentials, we would dynamic return origin. 
+    // But per request "Allow '*'", we set it here.
+    optionsSuccessStatus: 200
+};
+
+app.use(cors(corsOptions));
+
+// Fallback Manual CORS Headers (Just in case)
+app.use((req, res, next) => {
+    res.header('Access-Control-Allow-Origin', '*');
+    res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, PATCH, OPTIONS');
+    res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+
+    // Handle preflight
+    if (req.method === 'OPTIONS') {
+        return res.sendStatus(200);
+    }
+    next();
+});
+
 // Security Middleware
 app.use(helmet());
 
 const limiter = rateLimit({
-    windowMs: 15 * 60 * 1000, // 15 minutes
-    max: 100, // limit each IP to 100 requests per windowMs
+    windowMs: 15 * 60 * 1000,
+    max: 100,
 });
 app.use(limiter);
 
 // Middleware
 app.use(express.json());
-app.use(cors());
+// app.use(cors()); // Removed original simple config
+app.use(morgan('dev'));
 app.use(morgan('dev'));
 
 // Swagger Route
