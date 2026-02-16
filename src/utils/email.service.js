@@ -67,10 +67,16 @@ const sendCouponBroadcast = async (user, coupon) => {
   const discountSymbol = coupon.discountType === 'FLAT' ? '₹' : '%';
   const colorClass = coupon.discountType === 'FLAT' ? 'bg-yellow' : 'bg-teal';
 
+  const discountText = coupon.discountType === 'FLAT'
+    ? `₹${coupon.discountAmount}`
+    : `${coupon.discountAmount}%`;
+
   await sendEmail(user.email, `🎉 Flash Sale! Use Code ${coupon.code}`, 'coupon', {
     couponCode: coupon.code,
     discountAmount: coupon.discountAmount,
     discountSymbol,
+    discountText, // New field
+    discountType: coupon.discountType === 'FLAT' ? 'Flat Discount' : 'Discount',
     minOrderValue: coupon.minOrderValue,
     validUntil: formattedExpiry,
     code: coupon.code,

@@ -1,7 +1,12 @@
 const mongoose = require('mongoose');
+const Counter = require('./Counter');
 
 const productSchema = new mongoose.Schema(
     {
+        customId: {
+            type: String,
+            unique: true,
+        },
         name: {
             type: String,
             required: true,
@@ -39,6 +44,23 @@ const productSchema = new mongoose.Schema(
         timestamps: true,
     }
 );
+
+// Pre-save hook to generate customId
+productSchema.pre('save', async function () {
+    if (!this.isNew) return;
+
+    try {
+        const counter = await Counter.findOneAndUpdate(
+            { id: 'productId' },
+            { $inc: { seq: 1 } },
+            { new: true, upsert: true }
+        );
+
+        this.customId = `PROD-${counter.seq}`;
+    } catch (error) {
+        throw error;
+    }
+});
 
 const Product = mongoose.model('Product', productSchema);
 

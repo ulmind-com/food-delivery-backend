@@ -1,6 +1,13 @@
+const mongoose = require('mongoose'); // Import mongoose
 const Product = require('../models/Product');
+const Category = require('../models/Category');
 
-// @desc    Get all products with filters
+// Helper to resolve ID (ObjectId or customId)
+const resolveId = (id) => {
+    return mongoose.Types.ObjectId.isValid(id) ? { _id: id } : { customId: id };
+};
+
+// @desc    Get all active products with filters (Public)
 // @route   GET /api/menu
 // @access  Public
 const getProducts = async (req, res, next) => {
@@ -20,26 +27,60 @@ const getProducts = async (req, res, next) => {
         }
 
         if (category) {
-            // If category is passed as name, we need to find the ID first
-            // Assuming frontend passes Category Name for better URL readability, or handle both.
-            // Here implementing logic to find category by name if 'category' param is provided.
-            // However, to keep it efficient, if the frontend passes the ID, we can directly use it.
-            // Let's support Name lookup.
-            const Category = require('../models/Category');
-            const categoryDoc = await Category.findOne({ name: { $regex: new RegExp(`^${category}$`, 'i') } }); // Exact match case insensitive
+            // Check if category is ID or Name
+            // If valid ObjectId or starts with 'CAT-', treat as ID lookup
+            // Otherwise name lookup
+            let categoryQuery;
+            if (mongoose.Types.ObjectId.isValid(category)) {
+                categoryQuery = { _id: category };
+            } else if (category.startsWith('CAT-')) {
+                categoryQuery = { customId: category };
+            } else {
+                categoryQuery = { name: { $regex: new RegExp(`^${category}$`, 'i') } };
+            }
+
+            const categoryDoc = await Category.findOne(categoryQuery);
 
             if (categoryDoc) {
-                query.category = categoryDoc._id;
+                query.category = categoryDoc._id; // Product stores category _id reference
             } else {
-                // If category name provided but not found, return empty list or ignore? 
-                // Better to return empty list as filter didn't match.
                 return res.json([]);
             }
         }
 
-        const products = await Product.find(query).populate('category', 'name');
+        const products = await Product.find(query).populate('category', 'name customId');
 
         res.json(products);
+    } catch (error) {
+        next(error);
+    }
+};
+
+// @desc    Get all products (Admin - Active & Inactive)
+// @route   GET /api/admin/menu
+// @access  Private/Admin
+const getAdminProducts = async (req, res, next) => {
+    try {
+        const products = await Product.find({}).populate('category', 'name customId');
+        res.json(products);
+    } catch (error) {
+        next(error);
+    }
+};
+
+// @desc    Get single product by ID (ObjectId or CustomId)
+// @route   GET /api/menu/:id
+// @access  Public
+const getProductById = async (req, res, next) => {
+    try {
+        const product = await Product.findOne(resolveId(req.params.id)).populate('category', 'name customId');
+
+        if (product) {
+            res.json(product);
+        } else {
+            res.status(404);
+            throw new Error('Product not found');
+        }
     } catch (error) {
         next(error);
     }
@@ -60,10 +101,24 @@ const createProduct = async (req, res, next) => {
             isAvailable,
         } = req.body;
 
+        // Resolve Category ID if customId provided
+        let categoryId = category;
+        if (category && !mongoose.Types.ObjectId.isValid(category)) {
+            const cat = await Category.findOne({ customId: category });
+            if (cat) categoryId = cat._id;
+            else if (!cat) {
+                // Try finding by name just in case or fail? 
+                // Let's assume input is ID. Validate existence.
+                res.status(400);
+                throw new Error('Invalid Category ID');
+            }
+        }
+
+
         const product = new Product({
             name,
             description,
-            category,
+            category: categoryId,
             imageURL,
             type,
             variants,
@@ -92,12 +147,20 @@ const updateProduct = async (req, res, next) => {
             isAvailable,
         } = req.body;
 
-        const product = await Product.findById(req.params.id);
+        const product = await Product.findOne(resolveId(req.params.id));
 
         if (product) {
             product.name = name || product.name;
             product.description = description || product.description;
-            product.category = category || product.category;
+            if (category) {
+                // Resolve category if changing
+                let categoryId = category;
+                if (!mongoose.Types.ObjectId.isValid(category)) {
+                    const cat = await Category.findOne({ customId: category });
+                    if (cat) categoryId = cat._id;
+                }
+                product.category = categoryId;
+            }
             product.imageURL = imageURL || product.imageURL;
             product.type = type || product.type;
             product.variants = variants || product.variants;
@@ -115,4 +178,29 @@ const updateProduct = async (req, res, next) => {
     }
 };
 
-module.exports = { getProducts, createProduct, updateProduct };
+// @desc    Delete a product
+// @route   DELETE /api/menu/:id
+// @access  Private/Admin
+const deleteProduct = async (req, res, next) => {
+    try {
+        const product = await Product.findOneAndDelete(resolveId(req.params.id));
+
+        if (product) {
+            res.json({ message: 'Product removed' });
+        } else {
+            res.status(404);
+            throw new Error('Product not found');
+        }
+    } catch (error) {
+        next(error);
+    }
+};
+
+module.exports = {
+    getProducts,
+    getAdminProducts,
+    getProductById,
+    createProduct,
+    updateProduct,
+    deleteProduct
+};

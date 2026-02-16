@@ -37,6 +37,10 @@ const couponSchema = new mongoose.Schema(
             type: Number, // Global limit
             default: null,
         },
+        usageCount: {
+            type: Number,
+            default: 0,
+        },
         userUsageLimit: {
             type: Number, // Limit per user
             default: 1,

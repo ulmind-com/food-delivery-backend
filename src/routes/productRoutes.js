@@ -2,8 +2,11 @@ const express = require('express');
 const router = express.Router();
 const {
     getProducts,
+    getAdminProducts,
+    getProductById,
     createProduct,
     updateProduct,
+    deleteProduct,
 } = require('../controllers/productController');
 const { protect, admin } = require('../middleware/authMiddleware');
 
@@ -18,7 +21,7 @@ const { protect, admin } = require('../middleware/authMiddleware');
  * @swagger
  * /api/menu:
  *   get:
- *     summary: Get all products
+ *     summary: Get all active products (Public)
  *     tags: [Menu]
  *     parameters:
  *       - in: query
@@ -30,7 +33,7 @@ const { protect, admin } = require('../middleware/authMiddleware');
  *         name: category
  *         schema:
  *           type: string
- *         description: Filter by category name
+ *         description: Filter by category (ID or Name or CustomID)
  *       - in: query
  *         name: type
  *         schema:
@@ -64,6 +67,7 @@ const { protect, admin } = require('../middleware/authMiddleware');
  *                 type: string
  *               category:
  *                 type: string
+ *                 description: Category ID or CustomID
  *               imageURL:
  *                 type: string
  *               type:
@@ -89,7 +93,40 @@ router.route('/').get(getProducts).post(protect, admin, createProduct);
 
 /**
  * @swagger
+ * /api/menu/admin:
+ *   get:
+ *     summary: Get ALL products (Admin - Active & Inactive)
+ *     tags: [Menu]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: List of all products
+ *       401:
+ *         description: Not authorized
+ *       403:
+ *         description: Not authorized as admin
+ */
+router.get('/admin', protect, admin, getAdminProducts);
+
+/**
+ * @swagger
  * /api/menu/{id}:
+ *   get:
+ *     summary: Get product by ID (ObjectId or CustomID)
+ *     tags: [Menu]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: Product ID or CustomID
+ *     responses:
+ *       200:
+ *         description: Product details
+ *       404:
+ *         description: Product not found
  *   put:
  *     summary: Update a product
  *     tags: [Menu]
@@ -101,7 +138,7 @@ router.route('/').get(getProducts).post(protect, admin, createProduct);
  *         required: true
  *         schema:
  *           type: string
- *         description: Product ID
+ *         description: Product ID or CustomID
  *     requestBody:
  *       content:
  *         application/json:
@@ -119,7 +156,27 @@ router.route('/').get(getProducts).post(protect, admin, createProduct);
  *         description: Product updated successfully
  *       404:
  *         description: Product not found
+ *   delete:
+ *     summary: Delete a product
+ *     tags: [Menu]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: Product ID or CustomID
+ *     responses:
+ *       200:
+ *         description: Product removed
+ *       404:
+ *         description: Product not found
  */
-router.route('/:id').put(protect, admin, updateProduct);
+router.route('/:id')
+    .get(getProductById)
+    .put(protect, admin, updateProduct)
+    .delete(protect, admin, deleteProduct);
 
 module.exports = router;

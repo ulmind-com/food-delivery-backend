@@ -1,0 +1,337 @@
+const Cart = require('../models/Cart');
+const Product = require('../models/Product');
+const Coupon = require('../models/Coupon');
+
+// @desc    Get user's cart
+// @route   GET /api/cart
+// @access  Private
+const getCart = async (req, res, next) => {
+    try {
+        let cart = await Cart.findOne({ user: req.user._id }).populate('items.product', 'name imageURL price');
+
+        if (!cart) {
+            cart = await Cart.create({ user: req.user._id, items: [] });
+        }
+
+        // Recalculate totals with coupon if applied (dynamic check)
+        // ... (Optional: validated coupon on get?)
+        // For now returning as is.
+
+        res.json(cart);
+    } catch (error) {
+        next(error);
+    }
+};
+
+// @desc    Add item to cart
+// @route   POST /api/cart
+// @access  Private
+const addToCart = async (req, res, next) => {
+    try {
+        const { productId, quantity } = req.body;
+        // removed variant from req.body as user wants auto-select
+
+        const product = await Product.findById(productId);
+        if (!product) {
+            res.status(404);
+            throw new Error('Product not found');
+        }
+
+        // Auto-select first variant as default
+        let selectedVariantName = 'Standard';
+        let selectedVariantPrice = 0;
+
+        if (req.body.variant) {
+            // Support explicit variant if passed, though user said "dont add"
+            // We can keep it backward compatible or strict. 
+            // Let's allow it but default if missing.
+            selectedVariantName = req.body.variant;
+        } else if (product.variants && product.variants.length > 0) {
+            selectedVariantName = product.variants[0].name;
+            selectedVariantPrice = product.variants[0].price;
+        } else {
+            // If no variants defined in schema logic, implies base price? 
+            // But schema enforces variants. 
+            res.status(400);
+            throw new Error('Product has no variants configuration');
+        }
+
+        // Re-verify price if user passed variant OR using default
+        const variantObj = product.variants.find(v => v.name === selectedVariantName);
+        if (variantObj) {
+            selectedVariantPrice = variantObj.price;
+        } else {
+            res.status(400);
+            throw new Error('Invalid variant');
+        }
+
+        let cart = await Cart.findOne({ user: req.user._id });
+
+        if (!cart) {
+            cart = new Cart({ user: req.user._id, items: [] });
+        }
+
+        // Check if item already exists
+        const itemIndex = cart.items.findIndex(
+            (item) => item.product.toString() === productId && item.variant === selectedVariantName
+        );
+
+        if (itemIndex > -1) {
+            // Update quantity
+            cart.items[itemIndex].quantity += quantity || 1;
+        } else {
+            // Add new item
+            cart.items.push({
+                product: productId,
+                variant: selectedVariantName,
+                quantity: quantity || 1,
+                price: selectedVariantPrice,
+                name: product.name,
+                imageURL: product.imageURL
+            });
+        }
+
+        await cart.save();
+        cart = await Cart.findOne({ user: req.user._id }).populate('items.product', 'name imageURL');
+        res.json(cart);
+    } catch (error) {
+        next(error);
+    }
+};
+
+// @desc    Update cart item quantity
+// @route   PUT /api/cart/:itemId
+// @access  Private
+const updateCartItem = async (req, res, next) => {
+    try {
+        const { quantity } = req.body; // New quantity
+        const cart = await Cart.findOne({ user: req.user._id });
+
+        if (!cart) {
+            res.status(404);
+            throw new Error('Cart not found');
+        }
+
+        const targetId = req.params.itemId;
+
+        // 1. Try Cart Item ID (_id)
+        let itemIndex = cart.items.findIndex((item) => item._id.toString() === targetId);
+
+        // 2. Try Product ID (product)
+        if (itemIndex === -1) {
+            itemIndex = cart.items.findIndex((item) => item.product.toString() === targetId);
+        }
+
+        // 3. Try Product Custom ID
+        if (itemIndex === -1) {
+            const product = await Product.findOne({ customId: targetId });
+            if (product) {
+                itemIndex = cart.items.findIndex((item) => item.product.toString() === product._id.toString());
+            }
+        }
+
+        if (itemIndex > -1) {
+            if (quantity <= 0) {
+                // Remove item if quantity is 0 or less
+                cart.items.splice(itemIndex, 1);
+            } else {
+                cart.items[itemIndex].quantity = quantity;
+            }
+            await cart.save();
+            const updatedCart = await Cart.findOne({ user: req.user._id }).populate('items.product', 'name imageURL');
+            res.json(updatedCart);
+        } else {
+            // Debugging Info in Error
+            const availableIds = cart.items.map(i => `Item:${i._id} / Prod:${i.product}`);
+            res.status(404);
+            throw new Error(`Item '${targetId}' not found in cart. Available: ${availableIds.join(', ')}`);
+        }
+    } catch (error) {
+        next(error);
+    }
+};
+
+// @desc    Remove item from cart
+// @route   DELETE /api/cart/:itemId
+// @access  Private
+const removeFromCart = async (req, res, next) => {
+    try {
+        const cart = await Cart.findOne({ user: req.user._id });
+
+        if (!cart) {
+            res.status(404);
+            throw new Error('Cart not found');
+        }
+
+        // Try identifying item to remove by item ID or product ID
+        let itemIndex = cart.items.findIndex((item) => item._id.toString() === req.params.itemId);
+
+        if (itemIndex === -1) {
+            itemIndex = cart.items.findIndex((item) => item.product.toString() === req.params.itemId);
+        }
+
+        if (itemIndex > -1) {
+            cart.items.splice(itemIndex, 1);
+            await cart.save();
+            const updatedCart = await Cart.findOne({ user: req.user._id }).populate('items.product', 'name imageURL');
+            res.json(updatedCart);
+        } else {
+            res.status(404);
+            throw new Error('Item not found in cart');
+        }
+    } catch (error) {
+        next(error);
+    }
+};
+
+// @desc    Clear cart
+// @route   DELETE /api/cart
+// @access  Private
+const clearCart = async (req, res, next) => {
+    try {
+        const cart = await Cart.findOne({ user: req.user._id });
+        if (cart) {
+            cart.items = [];
+            cart.appliedCoupon = null; // Also clear coupon
+            await cart.save();
+        }
+        res.json({ message: 'Cart cleared' });
+    } catch (error) {
+        next(error);
+    }
+};
+
+// @desc    Apply coupon to cart
+// @route   POST /api/cart/coupon
+// @access  Private
+const applyCouponToCart = async (req, res, next) => {
+    try {
+        const { code } = req.body;
+        const cart = await Cart.findOne({ user: req.user._id });
+
+        if (!cart || cart.items.length === 0) {
+            res.status(400);
+            throw new Error('Cart is empty');
+        }
+
+        const coupon = await Coupon.findOne({ code, isActive: true });
+
+        if (!coupon) {
+            res.status(404);
+            throw new Error('Invalid or inactive coupon');
+        }
+
+        // Validate dates
+        const now = new Date();
+        if (now < coupon.validFrom || now > coupon.validUntil) {
+            res.status(400);
+            throw new Error('Coupon is expired or not yet valid');
+        }
+
+        // Validate Min Order
+        if (cart.totalPrice < coupon.minOrderValue) {
+            res.status(400);
+            throw new Error(`Minimum order value of ₹${coupon.minOrderValue} required`);
+        }
+
+        // Note: Global usage limit is NOT checked/decremented here.
+        // It is checked strictly at Order Placement. 
+        // We can optionally check current usage to given user a hint "Hurry up!",
+        // but locking it here is complex without expiration.
+
+        cart.appliedCoupon = code;
+        await cart.save();
+
+        res.json({ message: 'Coupon applied', coupon: code, cart });
+    } catch (error) {
+        next(error);
+    }
+};
+
+// @desc    Remove coupon from cart
+// @route   DELETE /api/cart/coupon
+// @access  Private
+const removeCouponFromCart = async (req, res, next) => {
+    try {
+        const cart = await Cart.findOne({ user: req.user._id });
+        if (cart) {
+            cart.appliedCoupon = null;
+            await cart.save();
+        }
+        res.json({ message: 'Coupon removed', cart });
+    } catch (error) {
+        next(error);
+    }
+};
+
+// @desc    Calculate cart bill with coupon
+// @route   GET /api/cart/bill
+// @access  Private
+const getCartBill = async (req, res, next) => {
+    try {
+        const cart = await Cart.findOne({ user: req.user._id }).populate('items.product', 'name price');
+
+        if (!cart) {
+            return res.json({
+                itemsTotal: 0,
+                shipping: 0,
+                discount: 0,
+                finalTotal: 0,
+                coupon: null
+            });
+        }
+
+        let itemsTotal = cart.items.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+        let discount = 0;
+        let couponDetails = null;
+
+        if (cart.appliedCoupon) {
+            const coupon = await Coupon.findOne({ code: cart.appliedCoupon, isActive: true });
+
+            if (coupon) {
+                const now = new Date();
+                // Check validity: Date + Min Order Value
+                if (now >= coupon.validFrom && now <= coupon.validUntil && itemsTotal >= coupon.minOrderValue) {
+                    if (coupon.discountType === 'PERCENTAGE') {
+                        discount = (itemsTotal * coupon.discountAmount) / 100;
+                    } else if (coupon.discountType === 'FLAT') {
+                        discount = coupon.discountAmount;
+                    }
+
+                    if (discount > itemsTotal) discount = itemsTotal;
+
+                    couponDetails = {
+                        code: coupon.code,
+                        discountType: coupon.discountType,
+                        discountAmount: coupon.discountAmount
+                    };
+                }
+            }
+        }
+
+        const shipping = 0; // Standard shipping or 0 until checkout
+        const finalTotal = itemsTotal + shipping - discount;
+
+        res.json({
+            itemsTotal,
+            shipping,
+            discount,
+            finalTotal: finalTotal > 0 ? finalTotal : 0,
+            appliedCoupon: couponDetails
+        });
+
+    } catch (error) {
+        next(error);
+    }
+};
+
+module.exports = {
+    getCart,
+    addToCart,
+    updateCartItem,
+    removeFromCart,
+    clearCart,
+    applyCouponToCart,
+    removeCouponFromCart,
+    getCartBill
+};

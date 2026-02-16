@@ -14,7 +14,8 @@ const { protect, admin } = require('../middleware/authMiddleware');
  * @swagger
  * /api/upload:
  *   post:
- *     summary: Upload an image (Admin)
+ *     summary: Upload an image (Profile or Product)
+ *     description: Upload an image file. Returns the URL. Authenticated users can use this for profile pictures; Admins for products.
  *     tags: [Uploads]
  *     security:
  *       - bearerAuth: []
@@ -34,9 +35,9 @@ const { protect, admin } = require('../middleware/authMiddleware');
  *         description: Image upload failed
  *       401:
  *         description: Not authorized
- *       403:
- *         description: Not authorized as admin
+ *       401:
+ *         description: Not authorized
  */
-router.post('/', protect, admin, upload.single('image'), uploadImage);
+router.post('/', protect, upload.single('image'), uploadImage);
 
 module.exports = router;

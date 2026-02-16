@@ -1,16 +1,56 @@
+const mongoose = require('mongoose');
 const Category = require('../models/Category');
+const Product = require('../models/Product');
 
-// @desc    Get all categories
+// Helper to resolve ID (ObjectId or customId)
+const resolveId = (id) => {
+    return mongoose.Types.ObjectId.isValid(id) ? { _id: id } : { customId: id };
+};
+
+// @desc    Get all categories (With populated products option?)
 // @route   GET /api/categories
 // @access  Public
 const getCategories = async (req, res, next) => {
     try {
+        const { includeMenu } = req.query; // ?includeMenu=true
         const categories = await Category.find({ isActive: true });
+
+        if (includeMenu === 'true') {
+            // For each category, fetch active products
+            // This can be N+1 query issue, but for limited categories it's fine.
+            // Or use aggregation.
+            const categoriesWithMenu = await Promise.all(categories.map(async (cat) => {
+                const products = await Product.find({ category: cat._id, isAvailable: true });
+                return { ...cat.toObject(), products };
+            }));
+            return res.json(categoriesWithMenu);
+        }
+
         res.json(categories);
     } catch (error) {
         next(error);
     }
 };
+
+// @desc    Get single category by ID
+// @route   GET /api/categories/:id
+// @access  Public
+const getCategoryById = async (req, res, next) => {
+    try {
+        const category = await Category.findOne(resolveId(req.params.id));
+        if (category) {
+            // Also fetch products for this category? User said "inside category show menu"
+            const products = await Product.find({ category: category._id, isAvailable: true });
+            res.json({ ...category.toObject(), products });
+        } else {
+            res.status(404);
+            throw new Error('Category not found');
+        }
+    } catch (error) {
+        next(error);
+    }
+}
+
 
 // @desc    Create a category
 // @route   POST /api/categories
@@ -37,4 +77,45 @@ const createCategory = async (req, res, next) => {
     }
 };
 
-module.exports = { getCategories, createCategory };
+// @desc    Update a category
+// @route   PUT /api/categories/:id
+// @access  Private/Admin
+const updateCategory = async (req, res, next) => {
+    try {
+        const { name, imageURL, isActive } = req.body;
+        const category = await Category.findOne(resolveId(req.params.id));
+
+        if (category) {
+            category.name = name || category.name;
+            category.imageURL = imageURL || category.imageURL;
+            category.isActive = isActive !== undefined ? isActive : category.isActive;
+
+            const updatedCategory = await category.save();
+            res.json(updatedCategory);
+        } else {
+            res.status(404);
+            throw new Error('Category not found');
+        }
+    } catch (error) {
+        next(error);
+    }
+}
+
+// @desc    Delete a category
+// @route   DELETE /api/categories/:id
+// @access  Private/Admin
+const deleteCategory = async (req, res, next) => {
+    try {
+        const category = await Category.findOneAndDelete(resolveId(req.params.id));
+        if (category) {
+            res.json({ message: 'Category removed' });
+        } else {
+            res.status(404);
+            throw new Error('Category not found');
+        }
+    } catch (error) {
+        next(error);
+    }
+}
+
+module.exports = { getCategories, getCategoryById, createCategory, updateCategory, deleteCategory };
