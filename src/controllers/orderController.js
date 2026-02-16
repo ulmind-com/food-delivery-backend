@@ -49,11 +49,12 @@ const addOrderItems = async (req, res, next) => {
             const createdOrder = await order.save();
 
             // Send Order Confirmation Email
-            const { sendOrderConfirmation } = require('../utils/emailService');
+            const { sendOrderStatusEmail } = require('../utils/email.service');
             const User = require('../models/User');
             const user = await User.findById(req.user._id);
             if (user) {
-                sendOrderConfirmation(user.email, createdOrder);
+                // Reuse status email with PLACED status
+                sendOrderStatusEmail(createdOrder, user).catch(err => console.error(err));
             }
 
             res.status(201).json(createdOrder);
