@@ -75,7 +75,37 @@ router.route('/').get(getCategories).post(protect, admin, createCategory);
  *         description: Category ID or CustomID
  *     responses:
  *       200:
- *         description: Category details (includes products)
+ *         description: Category details with menu items
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 _id:
+ *                   type: string
+ *                 name:
+ *                   type: string
+ *                 imageURL:
+ *                   type: string
+ *                 isActive:
+ *                   type: boolean
+ *                 products:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       _id:
+ *                         type: string
+ *                       name:
+ *                         type: string
+ *                       price:
+ *                         type: number
+ *                       imageURL:
+ *                         type: string
+ *                       description:
+ *                         type: string
+ *                       isAvailable:
+ *                         type: boolean
  *       404:
  *         description: Category not found
  *   put:

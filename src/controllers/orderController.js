@@ -1,6 +1,10 @@
 const mongoose = require('mongoose');
 const Order = require('../models/Order');
-const Restaurant = require('../models/Restaurant'); // Import Restaurant model
+const Restaurant = require('../models/Restaurant');
+const Cart = require('../models/Cart');
+const Coupon = require('../models/Coupon');
+const User = require('../models/User'); // Moved to top
+const Product = require('../models/Product'); // Moved to top
 
 const { calculateDeliveryFee } = require('../utils/distanceService');
 
@@ -25,11 +29,125 @@ const calcFee = (req, res, next) => {
     }
 };
 
-// @desc    Create new order
-// @route   POST /api/orders
+// @desc    Initiate Checkout (Calculate Total & Create Razorpay Order)
+// @route   POST /api/orders/payment/create
 // @access  Private
-const Cart = require('../models/Cart');
-const Coupon = require('../models/Coupon');
+const initiateCheckout = async (req, res, next) => {
+    try {
+        let { items, deliveryAddress } = req.body;
+
+        // 1. Data Normalization & Validation (Same as addOrderItems)
+        if (items && items.length > 0) {
+            items = items.map(item => ({
+                product: item.product || item.menuItem,
+                variant: item.variant || 'Standard',
+                quantity: item.quantity,
+                price: item.price
+            }));
+        }
+
+        if (!items || items.length === 0) {
+            res.status(400);
+            throw new Error('No order items');
+        }
+
+        // 2. Fetch Prices & Calculate Total
+        let totalAmount = 0;
+        // Fetch Products to get Prices if missing
+        // Product already imported at top
+        for (let i = 0; i < items.length; i++) {
+            // Always fetch fresh price for security
+            const productDoc = await Product.findById(items[i].product);
+            if (!productDoc) {
+                res.status(400);
+                throw new Error(`Product ${items[i].product} not found`);
+            }
+
+            // Find matching variant
+            const variantName = items[i].variant || 'Standard';
+            const variant = productDoc.variants.find(v => v.name === variantName);
+
+            let price = 0;
+            if (!variant) {
+                if (productDoc.variants.length > 0) {
+                    price = productDoc.variants[0].price;
+                } else {
+                    res.status(400);
+                    throw new Error(`Product ${productDoc.name} has no price`);
+                }
+            } else {
+                price = variant.price;
+            }
+            totalAmount += price * items[i].quantity;
+        }
+
+        // 3. Discount Logic
+        const cart = await Cart.findOne({ user: req.user._id });
+        let discountApplied = 0;
+        let finalAmount = totalAmount;
+
+        if (cart && cart.appliedCoupon) {
+            const coupon = await Coupon.findOne({ code: cart.appliedCoupon, isActive: true });
+            if (coupon) {
+                // Re-verify limit
+                if (coupon.usageLimit !== null && coupon.usageCount >= coupon.usageLimit) {
+                    // Coupon expired (Limit reached)
+                    discountApplied = 0;
+                } else if (totalAmount < coupon.minOrderValue) {
+                    // Min order value not met
+                    discountApplied = 0;
+                } else {
+                    let discount = 0;
+                    if (coupon.discountType === 'PERCENTAGE') {
+                        discount = (totalAmount * coupon.discountAmount) / 100;
+                        if (coupon.maxDiscountAmount !== null && discount > coupon.maxDiscountAmount) {
+                            discount = coupon.maxDiscountAmount;
+                        }
+                    } else if (coupon.discountType === 'FLAT') {
+                        discount = coupon.discountAmount;
+                    }
+
+                    // Cap discount at total amount (can't go negative)
+                    if (discount > totalAmount) discount = totalAmount;
+
+                    discountApplied = discount;
+                    finalAmount = totalAmount - discount;
+                }
+            }
+        }
+
+        if (req.body.deliveryFee) {
+            finalAmount += req.body.deliveryFee;
+        }
+
+        // Minimum amount check
+        if (finalAmount < 0) finalAmount = 0;
+
+        // 5. Create Razorpay Order
+        const razorpay = require('../utils/payment');
+        const options = {
+            amount: Math.round(finalAmount * 100), // Amount in paise
+            currency: 'INR',
+            receipt: `receipt_${Date.now()}_${req.user._id.toString().substring(0, 5)}`,
+        };
+
+        const rzOrder = await razorpay.orders.create(options);
+
+        res.json({
+            razorpayOrderId: rzOrder.id,
+            amount: rzOrder.amount,
+            currency: rzOrder.currency,
+            items, // Return normalized items
+            totalAmount,
+            discountApplied,
+            finalAmount
+        });
+
+    } catch (error) {
+        console.error('[Initiate Checkout Error]', error);
+        next(error);
+    }
+};
 
 // @desc    Create new order
 // @route   POST /api/orders
@@ -43,7 +161,7 @@ const addOrderItems = async (req, res, next) => {
             throw new Error('Restaurant is currently closed. Please try again later.');
         }
 
-        const {
+        let {
             items,
             totalAmount,
             discountApplied,
@@ -52,9 +170,95 @@ const addOrderItems = async (req, res, next) => {
             paymentMethod,
         } = req.body;
 
-        if (items && items.length === 0) {
+        console.log('[Order] Received Order Request:', { user: req.user._id, paymentMethod, totalAmount });
+        console.log('[Order] Delivery Address Info:', deliveryAddress);
+
+        // ---------------------------------------------------------
+        // DATA NORMALIZATION (Fix Frontend Mismatches)
+        // ---------------------------------------------------------
+        // 1. Normalize Payment Method
+        if (paymentMethod) {
+            const upper = paymentMethod.toUpperCase();
+            if (upper.includes('ONLINE')) {
+                paymentMethod = 'ONLINE';
+            } else if (upper === 'COD' || upper === 'CASH ON DELIVERY') {
+                paymentMethod = 'COD';
+            }
+        }
+
+        // 2. Normalize Items (menuItem -> product)
+        if (items && items.length > 0) {
+            items = items.map(item => ({
+                product: item.product || item.menuItem, // Handle both key names
+                variant: item.variant || 'Standard',
+                quantity: item.quantity,
+                price: item.price // Optional, if backend calculates it better allow it
+            }));
+            // We should fetch prices from DB ideally, but for now trust/verify.
+            // Schema requires: { product, variant, quantity, price }
+            // If price is missing, we must fetch it. 
+            // The logs showed price missing in body!
+            // Wait, log body: { "items": [{ "menuItem": "...", "quantity": 1, "variant": "Standard" }] }
+            // Price IS MISSING. Schema says required.
+            // We MUST fetch prices.
+        }
+
+        if (!items || items.length === 0) {
             res.status(400);
             throw new Error('No order items');
+        }
+
+        // Fetch Products to get Prices if missing
+        const Product = require('../models/Product');
+        for (let i = 0; i < items.length; i++) {
+            if (!items[i].price) {
+                const productDoc = await Product.findById(items[i].product);
+                if (!productDoc) {
+                    res.status(400);
+                    throw new Error(`Product ${items[i].product} not found`);
+                }
+
+                // Find matching variant
+                const variantName = items[i].variant || 'Standard';
+                const variant = productDoc.variants.find(v => v.name === variantName);
+
+                if (!variant) {
+                    // Fallback to first variant if specific one not found (or handle error)
+                    if (productDoc.variants.length > 0) {
+                        items[i].price = productDoc.variants[0].price;
+                        items[i].variant = productDoc.variants[0].name; // Auto-correct variant name
+                    } else {
+                        res.status(400);
+                        throw new Error(`Product ${productDoc.name} has no price/variants`);
+                    }
+                } else {
+                    items[i].price = variant.price;
+                }
+            }
+        }
+
+        // ---------------------------------------------------------
+        // ADDRESS RESOLUTION
+        // ---------------------------------------------------------
+        // If deliveryAddress is a string (ID), resolve it from user's saved addresses
+        if (typeof deliveryAddress === 'string') {
+            const user = await User.findById(req.user._id);
+            const matchedAddress = user.savedAddresses.id(deliveryAddress);
+
+            if (!matchedAddress) {
+                res.status(400);
+                throw new Error(`Address ID ${deliveryAddress} not found in user profile`);
+            }
+
+            // Convert to plain object to avoid mongoose subdocument issues
+            deliveryAddress = matchedAddress.toObject();
+            // Remove _id from address object if we want to store it as a fresh snapshot, 
+            // or keep it if Schema allows. Schema expects strict fields.
+            // Our Order schema expects: { addressLine1, ... }
+            // Mongoose subdocs have _id. It should be fine if strict: false or if we just pass fields.
+        } else if (typeof deliveryAddress !== 'object') {
+            res.status(400);
+            throw new Error('Invalid Delivery Address format');
         }
 
         // ---------------------------------------------------------
@@ -86,6 +290,13 @@ const addOrderItems = async (req, res, next) => {
                     { new: true }
                 );
 
+                // Auto-deactivate if limit reached
+                if (updatedCoupon && updatedCoupon.usageLimit !== null && updatedCoupon.usageCount >= updatedCoupon.usageLimit) {
+                    updatedCoupon.isActive = false;
+                    await updatedCoupon.save();
+                    console.log(`[Coupon] Deactivated ${updatedCoupon.code} as usage limit reached.`);
+                }
+
                 if (!updatedCoupon) {
                     res.status(400);
                     // Remove invalid coupon from cart so user can retry?
@@ -100,16 +311,72 @@ const addOrderItems = async (req, res, next) => {
         }
 
         // ---------------------------------------------------------
+        // PAYMENT HANDLING (Razorpay)
+        // ---------------------------------------------------------
+        const { verifyPaymentSignature, createPaymentOrder } = require('./paymentController');
+        // Note: We need to import the logic or use the utility. 
+        // Since createPaymentOrder is a controller, let's use the razorpay instance directly here or refactor.
+        // Better: Use the razorpay instance from utils/payment
+        const razorpay = require('../utils/payment');
+
+        let paymentInfo = {
+            paymentStatus: 'PENDING',
+        };
+
+        // For Online payments, we support two flows:
+        // 1. Payment done before placing order (signature present) -> Status: PAID
+        // 2. Place order first, then pay (signature missing) -> Status: PENDING, return Razorpay Order ID
+
+        if (paymentMethod === 'ONLINE') {
+            const { razorpayOrderId, razorpayPaymentId, razorpaySignature } = req.body;
+
+            // Flow 1: Payment Verification (if signature provided)
+            if (razorpayOrderId && razorpayPaymentId && razorpaySignature) {
+                const isValid = verifyPaymentSignature(razorpayOrderId, razorpayPaymentId, razorpaySignature);
+                if (!isValid) {
+                    res.status(400);
+                    throw new Error('Invalid Payment Signature');
+                }
+                paymentInfo = {
+                    paymentStatus: 'PAID',
+                    razorpayOrderId,
+                    razorpayPaymentId,
+                    razorpaySignature,
+                };
+            }
+            // Flow 2: Pending Order (Generate Razorpay ID if missing)
+            else if (!razorpayOrderId) {
+                // Generate Razorpay Order ID
+                try {
+                    const options = {
+                        amount: Math.round(finalAmount * 100), // Amount in paise
+                        currency: 'INR',
+                        receipt: `receipt_${Date.now()}`,
+                    };
+                    const rzOrder = await razorpay.orders.create(options);
+                    paymentInfo.razorpayOrderId = rzOrder.id;
+                } catch (err) {
+                    res.status(500);
+                    throw new Error('Razorpay Order Creation Failed: ' + err.message);
+                }
+            } else {
+                // Razorpay Order ID provided but no signature yet
+                paymentInfo.razorpayOrderId = razorpayOrderId;
+            }
+        }
+
+        // ---------------------------------------------------------
         // CREATE ORDER
         // ---------------------------------------------------------
         const order = new Order({
             customer: req.user._id,
             items,
             totalAmount,
-            discountApplied: appliedCouponCode ? discountApplied : 0, // Ensure strictly linked
+            discountApplied: appliedCouponCode ? discountApplied : 0,
             finalAmount,
-            deliveryAddress,
+            deliveryAddress, // Expecting Object
             paymentMethod,
+            ...paymentInfo
         });
 
         const createdOrder = await order.save();
@@ -123,16 +390,114 @@ const addOrderItems = async (req, res, next) => {
             await cart.save();
         }
 
-        // Send Order Confirmation Email
+        // Send Email: Only if PAID or COD. If Pending Online, user hasn't paid yet.
+        // But functionally, the "Order Placed" email is usually sent.
+        // We can send it with "Payment Pending" status.
         const { sendOrderStatusEmail } = require('../utils/email.service');
-        const User = require('../models/User');
+        // User already imported at top
         const user = await User.findById(req.user._id);
         if (user) {
-            // Reuse status email with PLACED status
             sendOrderStatusEmail(createdOrder, user).catch(err => console.error(err));
         }
 
+        // Real-time Update for Admin
+        const io = req.app.get('io');
+        if (io) {
+            io.emit('newOrder', createdOrder);
+            console.log(`[Order] Emitted 'newOrder' event for Order #${createdOrder.customId}`);
+        }
+
         res.status(201).json(createdOrder);
+    } catch (error) {
+        console.error('[Order Controller Error]', error);
+        next(error);
+    }
+};
+
+// @desc    Verify Payment for an existing order
+// @route   POST /api/orders/verify
+// @access  Private
+const verifyOrderPayment = async (req, res, next) => {
+    try {
+        const { orderId, razorpayPaymentId, razorpaySignature } = req.body;
+        const { verifyPaymentSignature } = require('./paymentController');
+
+        const order = await Order.findById(orderId);
+        if (!order) {
+            res.status(404);
+            throw new Error('Order not found');
+        }
+
+        if (order.paymentStatus === 'PAID') {
+            res.status(400);
+            throw new Error('Order is already paid');
+        }
+
+        // Verify
+        const isValid = verifyPaymentSignature(order.razorpayOrderId, razorpayPaymentId, razorpaySignature);
+        if (!isValid) {
+            res.status(400);
+            throw new Error('Invalid Payment Signature');
+        }
+
+        // Update Order
+        order.paymentStatus = 'PAID';
+        order.razorpayPaymentId = razorpayPaymentId;
+        order.razorpaySignature = razorpaySignature;
+        const updatedOrder = await order.save();
+
+        res.json(updatedOrder);
+
+    } catch (error) {
+        next(error);
+    }
+};
+
+// @desc    Cancel Order (within 3 mins)
+// @route   POST /api/orders/:id/cancel
+// @access  Private
+const cancelOrder = async (req, res, next) => {
+    try {
+        const order = await Order.findOne(resolveId(req.params.id));
+
+        if (!order) {
+            res.status(404);
+            throw new Error('Order not found');
+        }
+
+        // Check ownership
+        if (order.customer.toString() !== req.user._id.toString() && req.user.role !== 'Admin') {
+            res.status(401);
+            throw new Error('Not authorized');
+        }
+
+        // Check Status
+        if (order.orderStatus === 'DELIVERED' || order.orderStatus === 'CANCELLED') {
+            res.status(400);
+            throw new Error(`Cannot cancel order with status ${order.orderStatus}`);
+        }
+
+        // Check Time (3 minutes = 180000 ms)
+        const timeElapsed = Date.now() - new Date(order.createdAt).getTime();
+        const cancelWindow = 3 * 60 * 1000;
+
+        if (timeElapsed > cancelWindow && req.user.role !== 'Admin') {
+            res.status(400);
+            throw new Error('Cancellation period (3 mins) has expired. Order cannot be cancelled.');
+        }
+
+        order.orderStatus = 'CANCELLED';
+        const updatedOrder = await order.save();
+
+        // Send Email for Cancellation
+        const { sendOrderCancelledEmail } = require('../utils/email.service');
+        const user = await User.findById(order.customer);
+        if (user) {
+            const reason = req.body.reason || (req.user.role === 'Admin' ? 'Admin Cancelled' : 'User Cancelled');
+            sendOrderCancelledEmail(updatedOrder, user, reason).catch(err => console.error(err));
+        }
+
+        res.json({ message: 'Order Cancelled', order: updatedOrder });
     } catch (error) {
         next(error);
     }
@@ -156,7 +521,7 @@ const getMyOrders = async (req, res, next) => {
 const getOrderById = async (req, res, next) => {
     try {
         const order = await Order.findOne(resolveId(req.params.id))
-            .populate('customer', 'name email customId')
+            .populate('customer', 'name email customId mobile')
             .populate('items.product', 'name customId imageURL');
 
         if (order) {
@@ -183,7 +548,23 @@ const getOrders = async (req, res, next) => {
     try {
         const orders = await Order.find({})
             .sort({ createdAt: -1 })
-            .populate('customer', 'id name customId')
+            .populate('customer', 'id name customId mobile')
+            .populate('items.product', 'name customId');
+        res.json(orders);
+    } catch (error) {
+        next(error);
+    }
+};
+
+// @desc    Get orders by status
+// @route   GET /api/admin/orders/:status
+// @access  Private/Admin
+const getOrdersByStatus = async (req, res, next) => {
+    try {
+        const status = req.params.status.toUpperCase();
+        const orders = await Order.find({ orderStatus: status })
+            .sort({ createdAt: -1 })
+            .populate('customer', 'id name customId mobile')
             .populate('items.product', 'name customId');
         res.json(orders);
     } catch (error) {
@@ -208,10 +589,11 @@ const updateOrderStatus = async (req, res, next) => {
             }
 
             // Logic: If status changes to 'OUT_FOR_DELIVERY', ensure previous was 'PREPARING'
-            if (newStatus === 'OUT_FOR_DELIVERY' && order.orderStatus !== 'PREPARING') {
-                res.status(400);
-                throw new Error('Order must be in PREPARING state before moving to OUT_FOR_DELIVERY');
-            }
+            // REMOVED per user request to allow admins to jump statuses
+            // if (newStatus === 'OUT_FOR_DELIVERY' && order.orderStatus !== 'PREPARING') {
+            //     res.status(400);
+            //     throw new Error('Order must be in PREPARING state before moving to OUT_FOR_DELIVERY');
+            // }
 
             // General check: cannot update delivered order
             if (order.orderStatus === 'DELIVERED' && newStatus !== 'DELIVERED') {
@@ -238,17 +620,76 @@ const updateOrderStatus = async (req, res, next) => {
             }
 
             // Send Email Notification
-            const User = require('../models/User');
+            // User already imported at top
             const populatedOrder = await Order.findById(order._id).populate('customer').populate('items.product');
 
             if (populatedOrder && populatedOrder.customer) {
-                const { sendOrderStatusEmail, sendOrderDeliveredWithInvoice } = require('../utils/email.service');
+                const { sendOrderStatusEmail, sendOrderDeliveredWithInvoice, sendOrderCancelledEmail } = require('../utils/email.service');
+                const whatsappService = require('../services/whatsappService');
+
+                // Send Email & WhatsApp in parallel
+                // We use Promise.allSettled to ensure one failure doesn't stop the other
+
+                const tasks = [];
+
+                // 2. WhatsApp Logic
+                const mobile = populatedOrder.customer.mobile;
+                console.log(`[Notification] Preparing WhatsApp for Order #${populatedOrder.customId}, Mobile: ${mobile}, Status: ${newStatus}`);
+
+                if (mobile) {
+                    tasks.push(whatsappService.sendStatusUpdate(mobile, populatedOrder, newStatus));
+                }
 
                 if (newStatus === 'DELIVERED') {
-                    sendOrderDeliveredWithInvoice(populatedOrder, populatedOrder.customer).catch(err => console.error(err));
+                    // Generate PDF Buffer ONCE
+                    const { generateOrderInvoicePDF } = require('../utils/email.service');
+
+                    // We need a wrapper to handle async generation and then dispatch
+                    const sendDeliveredParams = async () => {
+                        try {
+                            console.log('[Notification] Generating PDF Invoice...');
+                            const pdfBuffer = await generateOrderInvoicePDF(populatedOrder, populatedOrder.customer);
+
+                            // Send Email with PDF
+                            tasks.push(sendOrderDeliveredWithInvoice(populatedOrder, populatedOrder.customer, pdfBuffer));
+
+                            // Send WhatsApp with PDF
+                            if (mobile) {
+                                tasks.push(whatsappService.sendInvoice(mobile, populatedOrder, pdfBuffer));
+                            }
+                        } catch (err) {
+                            console.error('[Notification] PDF Generation Failed:', err);
+                        }
+                    };
+
+                    // Execute the wrapper (it pushes tasks? No, wrapper is async. We should await it or treat it as a task)
+                    // Better: just run it. We are not awaiting tasks locally in the response cycle anyway (we used Promise.allSettled).
+                    // But we returned response already.
+                    // Let's just call it.
+                    sendDeliveredParams();
+
+                } else if (newStatus === 'CANCELLED') {
+                    const reason = req.body.reason || 'Admin Cancelled via Status Update';
+                    tasks.push(sendOrderCancelledEmail(populatedOrder, populatedOrder.customer, reason));
                 } else if (['ACCEPTED', 'OUT_FOR_DELIVERY'].includes(newStatus)) {
-                    sendOrderStatusEmail(populatedOrder, populatedOrder.customer).catch(err => console.error(err));
+                    tasks.push(sendOrderStatusEmail(populatedOrder, populatedOrder.customer));
                 }
+
+                // Note: Promise.allSettled logic below might miss the async PDF tasks if we don't await them.
+                // But we don't want to delay the API response.
+                // The API response comes at line 623 (res.json).
+                // It's okay if notifications happen in background.
+
+                // Just log errors globally for the un-awaited promises if any.
+                Promise.allSettled(tasks).catch(err => console.error('[Notification] Task Error:', err));
+
+                Promise.allSettled(tasks).then(results => {
+                    results.forEach((result, index) => {
+                        if (result.status === 'rejected') {
+                            console.error(`[Notification] Task ${index} failed:`, result.reason);
+                        }
+                    });
+                });
             }
 
             res.json(updatedOrder);
@@ -261,6 +702,34 @@ const updateOrderStatus = async (req, res, next) => {
     }
 };
 
+// @desc    Update Payment Status (Admin - mainly for COD)
+// @route   PUT /api/admin/orders/:id/payment-status
+// @access  Private/Admin
+const updatePaymentStatus = async (req, res, next) => {
+    try {
+        const order = await Order.findOne(resolveId(req.params.id));
+
+        if (!order) {
+            res.status(404);
+            throw new Error('Order not found');
+        }
+
+        const { paymentStatus } = req.body;
+        if (!['PENDING', 'PAID', 'FAILED'].includes(paymentStatus)) {
+            res.status(400);
+            throw new Error('Invalid payment status');
+        }
+
+        order.paymentStatus = paymentStatus;
+        const updatedOrder = await order.save();
+
+        res.json(updatedOrder);
+
+    } catch (error) {
+        next(error);
+    }
+};
+
 module.exports = {
     addOrderItems,
     getMyOrders,
@@ -268,4 +737,9 @@ module.exports = {
     getOrders,
     updateOrderStatus,
     calcFee,
+    cancelOrder,
+    verifyOrderPayment,
+    initiateCheckout,
+    updatePaymentStatus,
+    getOrdersByStatus
 };

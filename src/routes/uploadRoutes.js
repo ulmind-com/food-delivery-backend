@@ -35,8 +35,6 @@ const { protect, admin } = require('../middleware/authMiddleware');
  *         description: Image upload failed
  *       401:
  *         description: Not authorized
- *       401:
- *         description: Not authorized
  */
 router.post('/', protect, upload.single('image'), uploadImage);
 

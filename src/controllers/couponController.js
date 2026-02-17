@@ -8,17 +8,24 @@ const { sendCouponBroadcast } = require('../utils/email.service');
 // @access  Private/Admin
 const createCoupon = async (req, res, next) => {
     try {
-        const {
+        let {
             code,
+            name,
             description,
             discountType,
             discountAmount,
+            discountPercent, // Accept this field
             minOrderValue,
             validFrom,
             validUntil,
             usageLimit,
             userUsageLimit,
         } = req.body;
+
+        // Map discountPercent to discountAmount if provided for PERCENTAGE type
+        if (discountType === 'PERCENTAGE' && discountPercent !== undefined) {
+            discountAmount = discountPercent;
+        }
 
         // basic validation
         if (new Date(validFrom) < new Date() && Math.abs(new Date(validFrom) - new Date()) > 60000) {
@@ -41,6 +48,7 @@ const createCoupon = async (req, res, next) => {
 
         const coupon = await Coupon.create({
             code,
+            name,
             description,
             discountType,
             discountAmount,
@@ -132,8 +140,10 @@ const validateCoupon = async (req, res, next) => {
 
         res.json({
             code: coupon.code,
+            name: coupon.name,
             discountType: coupon.discountType,
             discountAmount: coupon.discountAmount,
+            discountPercent: coupon.discountType === 'PERCENTAGE' ? coupon.discountAmount : undefined,
             discount: discount,
             valid: true
         });
@@ -159,8 +169,15 @@ const getCoupons = async (req, res, next) => {
             };
         }
 
-        const coupons = await Coupon.find(query).sort({ validUntil: 1 }); // Sort by expiry
-        res.json(coupons);
+        const coupons = await Coupon.find(query).sort({ validUntil: 1 }).lean(); // Use lean for performance & modification
+
+        // Transform response to include discountPercent
+        const formattedCoupons = coupons.map(coupon => ({
+            ...coupon,
+            discountPercent: coupon.discountType === 'PERCENTAGE' ? coupon.discountAmount : undefined
+        }));
+
+        res.json(formattedCoupons);
     } catch (error) {
         next(error);
     }
@@ -179,11 +196,13 @@ const updateCoupon = async (req, res, next) => {
         }
 
         // Update fields
-        const {
+        let {
             code,
+            name,
             description,
             discountType,
             discountAmount,
+            discountPercent, // Accept this
             minOrderValue,
             validFrom,
             validUntil,
@@ -192,10 +211,16 @@ const updateCoupon = async (req, res, next) => {
             isActive
         } = req.body;
 
+        // Map discountPercent if provided
+        if ((discountType === 'PERCENTAGE' || coupon.discountType === 'PERCENTAGE') && discountPercent !== undefined) {
+            discountAmount = discountPercent;
+        }
+
         coupon.code = code || coupon.code;
+        coupon.name = name || coupon.name;
         coupon.description = description || coupon.description;
         coupon.discountType = discountType || coupon.discountType;
-        coupon.discountAmount = discountAmount || coupon.discountAmount;
+        coupon.discountAmount = discountAmount !== undefined ? discountAmount : coupon.discountAmount;
         coupon.minOrderValue = minOrderValue || coupon.minOrderValue;
         coupon.validFrom = validFrom || coupon.validFrom;
         coupon.validUntil = validUntil || coupon.validUntil;

@@ -13,6 +13,10 @@ if (process.env.NODE_ENV !== 'test') {
         // Initialize Scheduler
         const { rescheduleCouponBlasts } = require('./src/utils/schedulerUtils');
         rescheduleCouponBlasts();
+
+        // Initialize WhatsApp Service
+        const whatsappService = require('./src/services/whatsappService');
+        whatsappService.initialize();
     });
 }
 
