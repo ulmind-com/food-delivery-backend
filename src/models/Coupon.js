@@ -8,6 +8,10 @@ const couponSchema = new mongoose.Schema(
             unique: true,
             uppercase: true,
         },
+        name: {
+            type: String,
+            required: true,
+        },
         description: {
             type: String,
             required: true,
@@ -20,6 +24,11 @@ const couponSchema = new mongoose.Schema(
         discountAmount: {
             type: Number,
             required: true,
+            min: 0
+        },
+        maxDiscountAmount: {
+            type: Number,
+            default: null, // Null means no limit for percentage
         },
         minOrderValue: {
             type: Number,

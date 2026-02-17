@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { getDashboardStats } = require('../controllers/adminController');
+const { getDashboardStats, getAnalytics } = require('../controllers/adminController');
 const { protect, admin } = require('../middleware/authMiddleware');
 
 /**
@@ -27,5 +27,85 @@ const { protect, admin } = require('../middleware/authMiddleware');
  *         description: Not authorized as admin
  */
 router.get('/dashboard', protect, admin, getDashboardStats);
+
+/**
+ * @swagger
+ * /api/admin/analytics:
+ *   get:
+ *     summary: Get Advanced Analytics (Custom Date Range)
+ *     tags: [Admin]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: startDate
+ *         schema:
+ *           type: string
+ *           format: date-time
+ *         description: Start Date (ISO 8601) - Defaults to Today Start
+ *       - in: query
+ *         name: endDate
+ *         schema:
+ *           type: string
+ *           format: date-time
+ *         description: End Date (ISO 8601) - Defaults to Today End
+ *     responses:
+ *       200:
+ *         description: Analytics data retrieved successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 period:
+ *                   type: object
+ *                   properties:
+ *                     startDate:
+ *                       type: string
+ *                     endDate:
+ *                       type: string
+ *                 revenue:
+ *                   type: number
+ *                   description: Total Revenue from PAID orders
+ *                 paidOrdersCount:
+ *                   type: number
+ *                 totalOrders:
+ *                   type: number
+ *                 newUsersCount:
+ *                   type: number
+ *                 newUsers:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       name:
+ *                         type: string
+ *                       email:
+ *                         type: string
+ *                       mobile:
+ *                         type: string
+ *                       createdAt:
+ *                         type: string
+ *                 topItems:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       name:
+ *                         type: string
+ *                       totalSold:
+ *                         type: number
+ *                       revenue:
+ *                         type: number
+ *                 statusBreakdown:
+ *                   type: object
+ *                   additionalProperties:
+ *                     type: number
+ *       401:
+ *         description: Not authorized
+ *       403:
+ *         description: Not authorized as admin
+ */
+router.get('/analytics', protect, admin, getAnalytics);
 
 module.exports = router;

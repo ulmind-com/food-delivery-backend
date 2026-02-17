@@ -40,12 +40,16 @@ const { protect, admin } = require('../middleware/authMiddleware');
  *             type: object
  *             required:
  *               - code
+ *               - name
  *               - discountType
  *               - discountAmount
  *               - minOrderValue
  *             properties:
  *               code:
  *                 type: string
+ *               name:
+ *                 type: string
+ *                 description: Display name of the coupon
  *               description:
  *                 type: string
  *               discountType:
@@ -53,6 +57,13 @@ const { protect, admin } = require('../middleware/authMiddleware');
  *                 enum: [PERCENTAGE, FLAT]
  *               discountAmount:
  *                 type: number
+ *                 description: Amount for FLAT or Value for PERCENTAGE
+ *               discountPercent:
+ *                 type: number
+ *                 description: Alias for discountAmount when type is PERCENTAGE
+ *               maxDiscountAmount:
+ *                 type: number
+ *                 description: Max discount cap for PERCENTAGE coupons
  *               minOrderValue:
  *                 type: number
  *               validFrom:
@@ -62,6 +73,8 @@ const { protect, admin } = require('../middleware/authMiddleware');
  *                 type: string
  *                 format: date-time
  *               usageLimit:
+ *                 type: number
+ *               userUsageLimit:
  *                 type: number
  *     responses:
  *       201:
@@ -100,8 +113,29 @@ router.route('/')
  *             properties:
  *               code:
  *                 type: string
+ *               name:
+ *                 type: string
  *               description:
  *                 type: string
+ *               discountType:
+ *                 type: string
+ *                 enum: [PERCENTAGE, FLAT]
+ *               discountAmount:
+ *                 type: number
+ *               discountPercent:
+ *                 type: number
+ *               maxDiscountAmount:
+ *                 type: number
+ *               minOrderValue:
+ *                 type: number
+ *               validFrom:
+ *                 type: string
+ *               validUntil:
+ *                 type: string
+ *               usageLimit:
+ *                 type: number
+ *               userUsageLimit:
+ *                 type: number
  *               isActive:
  *                 type: boolean
  *     responses:

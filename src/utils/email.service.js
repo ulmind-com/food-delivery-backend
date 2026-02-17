@@ -114,51 +114,40 @@ const sendOrderStatusEmail = async (order, user) => {
   });
 };
 
-const sendOrderDeliveredWithInvoice = async (order, user) => {
+const generateOrderInvoicePDF = async (order, user) => {
   const date = new Date().toLocaleDateString('en-IN');
-
-  // Prepare data for invoice template
   const invoiceData = {
-    orderId: order._id,
+    orderId: order.customId || order._id,
     date,
     customerName: user.name,
     customerEmail: user.email,
-    customerAddress: order.deliveryAddress,
+    customerMobile: user.mobile,
+    customerAddress: typeof order.deliveryAddress === 'object' ? order.deliveryAddress : { addressLine1: order.deliveryAddress },
     items: order.items.map(item => ({
-      name: item.product ? item.product.name : 'Item', // Needs population
+      name: item.product ? item.product.name : 'Item',
       variant: item.variant,
       quantity: item.quantity,
       price: item.price,
-      total: item.price * item.quantity // Assuming item.price is unit price? Wait, schema structure?
-      // Order Schema: items: [{ product: Ref, variant: String, quantity: Number, price: Number }]
-      // Price is likely total for that item line or unit price? Usually unit price.
+      total: item.price * item.quantity
     })),
     totalAmount: order.totalAmount,
     discountApplied: order.discountApplied,
-    finalAmount: order.finalAmount
+    finalAmount: order.finalAmount,
+    paymentStatus: order.paymentStatus
   };
 
-  // 1. Generate HTML for Invoice body (optional, or just say "Thank you")
-  // Let's use the status template for the email body saying delivered, and attach PDF.
-  // Or use a specific 'delivered' email. The prompt says "Generate PDF from that HTML... Send Email with HTML body AND the PDF attachment".
-  // We can use the invoice HTML for the PDF, and the status HTML for the email body.
-
-  // Generate PDF
   const invoiceHtml = await compileTemplate('invoice', invoiceData);
-  const pdfBuffer = await generateInvoicePDF(invoiceHtml);
+  return await generateInvoicePDF(invoiceHtml);
+};
 
-  // Send Email
-  await sendOrderStatusEmail(order, user); // Send status email as body
+const sendOrderDeliveredWithInvoice = async (order, user, existingPdfBuffer = null) => {
+  let pdfBuffer = existingPdfBuffer;
+  if (!pdfBuffer) {
+    pdfBuffer = await generateOrderInvoicePDF(order, user);
+  }
 
-  // Actually, sendOrderStatusEmail sends a specific template. 
-  // We want to attach PDF to that email OR send a separate one?
-  // "If status == 'DELIVERED': 1. Render invoice.hbs. 2. Generate PDF. 3. Send Email with HTML body AND the PDF attachment."
-
-  // Let's modify sendOrderStatusEmail to accept attachments or create a new function.
-  // Re-using sendEmail:
-
-  const steps = { PLACED: 1, ACCEPTED: 2, OUT_FOR_DELIVERY: 3, DELIVERED: 4 };
   const currentStatus = 'DELIVERED';
+  const steps = { PLACED: 1, ACCEPTED: 2, OUT_FOR_DELIVERY: 3, DELIVERED: 4 };
   const currentStep = 4;
   const getStepClass = (stepNum) => {
     if (stepNum < currentStep) return 'completed';
@@ -175,16 +164,26 @@ const sendOrderDeliveredWithInvoice = async (order, user) => {
     step4State: getStepClass(4),
   }, [
     {
-      filename: `Invoice-${order._id}.pdf`,
+      filename: `Invoice-${order.customId || order._id}.pdf`,
       content: pdfBuffer,
       contentType: 'application/pdf'
     }
   ]);
 };
 
+const sendOrderCancelledEmail = async (order, user, reason = 'Administrative Action') => {
+  await sendEmail(user.email, `Order Cancelled: ${order.customId || order._id}`, 'cancelled', {
+    orderId: order.customId || order._id,
+    reason,
+    name: user.name
+  });
+};
+
 module.exports = {
   sendWelcomeEmail,
   sendCouponBroadcast,
   sendOrderStatusEmail,
-  sendOrderDeliveredWithInvoice
+  sendOrderDeliveredWithInvoice,
+  sendOrderCancelledEmail,
+  generateOrderInvoicePDF
 };

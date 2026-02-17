@@ -81,4 +81,47 @@ const getReviewStats = async (req, res, next) => {
     }
 };
 
-module.exports = { createReview, getReviewStats };
+// @desc    Get all reviews (Admin)
+// @route   GET /api/reviews/admin
+// @access  Private/Admin
+const getAllReviews = async (req, res, next) => {
+    try {
+        const reviews = await Review.find({})
+            .populate('user', 'name email profileImage')
+            .populate({
+                path: 'order',
+                select: 'customId finalAmount items',
+                populate: {
+                    path: 'items.product',
+                    select: 'name imageURL'
+                }
+            })
+            .sort({ createdAt: -1 });
+        res.json(reviews);
+    } catch (error) {
+        next(error);
+    }
+};
+
+// @desc    Get logged in user's reviews
+// @route   GET /api/reviews/my-reviews
+// @access  Private
+const getUserReviews = async (req, res, next) => {
+    try {
+        const reviews = await Review.find({ user: req.user._id })
+            .populate({
+                path: 'order',
+                select: 'customId items createdAt',
+                populate: {
+                    path: 'items.product',
+                    select: 'name imageURL'
+                }
+            })
+            .sort({ createdAt: -1 });
+        res.json(reviews);
+    } catch (error) {
+        next(error);
+    }
+};
+
+module.exports = { createReview, getReviewStats, getAllReviews, getUserReviews };

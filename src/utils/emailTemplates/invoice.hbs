@@ -2,13 +2,15 @@
 <html>
 
 <head>
-    <meta charset="UTF-8">
+    <meta charset="utf-8">
     <title>Invoice</title>
     <style>
         body {
-            font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
-            padding: 40px;
+            font-family: 'Helvetica', 'Arial', sans-serif;
             color: #333;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
         }
 
         .header {
@@ -19,126 +21,145 @@
             padding-bottom: 20px;
         }
 
-        .logo h1 {
+        .company-info h1 {
             margin: 0;
-            color: #ff5722;
+            color: #ff6b6b;
         }
 
         .invoice-details {
             text-align: right;
         }
 
-        .bill-to {
+        .billing-info {
+            display: flex;
+            justify-content: space-between;
             margin-bottom: 30px;
         }
 
-        table {
+        .table {
             width: 100%;
             border-collapse: collapse;
             margin-bottom: 30px;
         }
 
-        th {
-            text-align: left;
+        .table th {
+            background: #f8f9fa;
             padding: 12px;
-            background-color: #f9f9f9;
-            border-bottom: 2px solid #eee;
+            text-align: left;
+            border-bottom: 2px solid #ddd;
         }
 
-        td {
+        .table td {
             padding: 12px;
             border-bottom: 1px solid #eee;
         }
 
-        .text-right {
-            text-align: right;
-        }
-
         .totals {
+            float: right;
             width: 300px;
-            margin-left: auto;
         }
 
-        .total-row {
+        .totals-row {
             display: flex;
             justify-content: space-between;
             padding: 8px 0;
         }
 
-        .grand-total {
+        .total-final {
             font-weight: bold;
-            font-size: 18px;
-            color: #ff5722;
-            border-top: 2px solid #eee;
-            padding-top: 10px;
+            font-size: 1.2em;
+            border-top: 2px solid #333;
             margin-top: 10px;
+            pt: 10px;
         }
 
         .footer {
-            margin-top: 60px;
+            margin-top: 50px;
             text-align: center;
-            font-size: 12px;
-            color: #999;
+            color: #777;
+            font-size: 0.9em;
+            border-top: 1px solid #eee;
+            padding-top: 20px;
         }
     </style>
 </head>
 
 <body>
     <div class="header">
-        <div class="logo">
+        <div class="company-info">
             <h1>Food Delivery App</h1>
-            <p>123 Culinary Street, Foodie City</p>
+            <p>123 Food Street, Flavor Town</p>
+            <p>support@foodapp.com</p>
         </div>
         <div class="invoice-details">
-            <h3>INVOICE</h3>
-            <p>Invoice #: INV-{{orderId}}</p>
-            <p>Date: {{date}}</p>
+            <h2>INVOICE</h2>
+            <p><strong>Order ID:</strong> {{customId}}</p>
+            <p><strong>Date:</strong> {{date}}</p>
+            <p><strong>Status:</strong> {{paymentStatus}}</p>
         </div>
     </div>
 
-    <div class="bill-to">
-        <strong>Bill To:</strong>
-        <p>{{customerName}}<br>{{customerEmail}}<br>{{customerAddress}}</p>
+    <div class="billing-info">
+        <div>
+            <h3>Billed To:</h3>
+            <p><strong>{{customerName}}</strong></p>
+            <p>{{customerEmail}}</p>
+            <p>{{customerMobile}}</p>
+        </div>
+        <div style="text-align: right;">
+            <h3>Shipped To:</h3>
+            {{#if customerAddress.addressLine1}}
+            <p>{{customerAddress.addressLine1}}</p>
+            <p>{{customerAddress.city}}, {{customerAddress.postalCode}}</p>
+            {{else}}
+            <p>{{customerAddress}}</p> <!-- Fallback for string address -->
+            {{/if}}
+        </div>
     </div>
 
-    <table>
+    <table class="table">
         <thead>
             <tr>
                 <th>Item</th>
-                <th class="text-right">Qty</th>
-                <th class="text-right">Price</th>
-                <th class="text-right">Total</th>
+                <th>Variant</th>
+                <th>Qty</th>
+                <th>Price</th>
+                <th>Total</th>
             </tr>
         </thead>
         <tbody>
             {{#each items}}
             <tr>
-                <td>{{this.name}} {{#if this.variant}}({{this.variant}}){{/if}}</td>
-                <td class="text-right">{{this.quantity}}</td>
-                <td class="text-right">₹{{this.price}}</td>
-                <td class="text-right">₹{{this.total}}</td>
+                <td>{{this.name}}</td>
+                <td>{{this.variant}}</td>
+                <td>{{this.quantity}}</td>
+                <td>₹{{this.price}}</td>
+                <td>₹{{this.total}}</td>
             </tr>
             {{/each}}
         </tbody>
     </table>
 
     <div class="totals">
-        <div class="total-row">
+        <div class="totals-row">
             <span>Subtotal:</span>
             <span>₹{{totalAmount}}</span>
         </div>
-        <div class="total-row">
+        <div class="totals-row">
             <span>Discount:</span>
             <span>- ₹{{discountApplied}}</span>
         </div>
-        <div class="total-row grand-total">
-            <span>Total:</span>
+        <div class="totals-row total-final">
+            <span>Grand Total:</span>
             <span>₹{{finalAmount}}</span>
         </div>
     </div>
 
+    <div style="clear: both;"></div>
+
     <div class="footer">
-        <p>Thank you for dining with us!</p>
+        <p>Thank you for your order!</p>
+        <p>This is a computer-generated invoice and requires no signature.</p>
     </div>
 </body>
 

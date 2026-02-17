@@ -221,6 +221,12 @@ const applyCouponToCart = async (req, res, next) => {
             throw new Error('Invalid or inactive coupon');
         }
 
+        // Check Usage Limit explicitly
+        if (coupon.usageLimit !== null && coupon.usageCount >= coupon.usageLimit) {
+            res.status(400);
+            throw new Error('Coupon has expired (Usage Limit Exceeded)');
+        }
+
         // Validate dates
         const now = new Date();
         if (now < coupon.validFrom || now > coupon.validUntil) {
@@ -294,6 +300,9 @@ const getCartBill = async (req, res, next) => {
                 if (now >= coupon.validFrom && now <= coupon.validUntil && itemsTotal >= coupon.minOrderValue) {
                     if (coupon.discountType === 'PERCENTAGE') {
                         discount = (itemsTotal * coupon.discountAmount) / 100;
+                        if (coupon.maxDiscountAmount !== null && discount > coupon.maxDiscountAmount) {
+                            discount = coupon.maxDiscountAmount;
+                        }
                     } else if (coupon.discountType === 'FLAT') {
                         discount = coupon.discountAmount;
                     }
@@ -302,6 +311,7 @@ const getCartBill = async (req, res, next) => {
 
                     couponDetails = {
                         code: coupon.code,
+                        name: coupon.name,
                         discountType: coupon.discountType,
                         discountAmount: coupon.discountAmount
                     };
