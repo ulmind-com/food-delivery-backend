@@ -6,7 +6,7 @@ const Coupon = require('../models/Coupon');
 const User = require('../models/User'); // Moved to top
 const Product = require('../models/Product'); // Moved to top
 
-const { calculateDeliveryFee } = require('../utils/distanceService');
+const { calculateDeliveryFee, getOrderDistance } = require('../utils/distanceService');
 
 // Helper to resolve ID
 const resolveId = (id) => {
@@ -16,13 +16,13 @@ const resolveId = (id) => {
 // @desc    Calculate delivery fee
 // @route   POST /api/orders/calc-fee
 // @access  Public
-const calcFee = (req, res, next) => {
+const calcFee = async (req, res, next) => {
     try {
         const { lat, lng } = req.body;
-        const result = calculateDeliveryFee(lat, lng);
+        const result = await calculateDeliveryFee(lat, lng);
         res.json(result);
     } catch (error) {
-        if (error.message.includes('too far')) {
+        if (error.message && error.message.includes('too far')) {
             res.status(400);
         }
         next(error);
@@ -167,6 +167,7 @@ const addOrderItems = async (req, res, next) => {
             discountApplied,
             finalAmount,
             deliveryAddress,
+            deliveryCoordinates,
             paymentMethod,
         } = req.body;
 
@@ -250,12 +251,17 @@ const addOrderItems = async (req, res, next) => {
                 throw new Error(`Address ID ${deliveryAddress} not found in user profile`);
             }
 
+            // Extract coordinates from saved address as fallback
+            if (!deliveryCoordinates && matchedAddress.coordinates && matchedAddress.coordinates.lat) {
+                deliveryCoordinates = {
+                    lat: matchedAddress.coordinates.lat,
+                    lng: matchedAddress.coordinates.lng,
+                };
+                console.log('[Order] Extracted deliveryCoordinates from savedAddress:', deliveryCoordinates);
+            }
+
             // Convert to plain object to avoid mongoose subdocument issues
             deliveryAddress = matchedAddress.toObject();
-            // Remove _id from address object if we want to store it as a fresh snapshot, 
-            // or keep it if Schema allows. Schema expects strict fields.
-            // Our Order schema expects: { addressLine1, ... }
-            // Mongoose subdocs have _id. It should be fine if strict: false or if we just pass fields.
         } else if (typeof deliveryAddress !== 'object') {
             res.status(400);
             throw new Error('Invalid Delivery Address format');
@@ -375,6 +381,7 @@ const addOrderItems = async (req, res, next) => {
             discountApplied: appliedCouponCode ? discountApplied : 0,
             finalAmount,
             deliveryAddress, // Expecting Object
+            deliveryCoordinates: deliveryCoordinates || undefined, // GPS coords for map
             paymentMethod,
             ...paymentInfo
         });
@@ -407,7 +414,19 @@ const addOrderItems = async (req, res, next) => {
             console.log(`[Order] Emitted 'newOrder' event for Order #${createdOrder.customId}`);
         }
 
-        res.status(201).json(createdOrder);
+        // Calculate distance between restaurant and delivery address (if coordinates available)
+        let distanceFromRestaurant = null;
+        const addrCoords = deliveryAddress && deliveryAddress.coordinates;
+        if (addrCoords && addrCoords.lat && addrCoords.lng) {
+            distanceFromRestaurant = await getOrderDistance(addrCoords.lat, addrCoords.lng);
+        }
+
+        const orderResponse = createdOrder.toObject();
+        if (distanceFromRestaurant) {
+            orderResponse.distanceFromRestaurant = distanceFromRestaurant;
+        }
+
+        res.status(201).json(orderResponse);
     } catch (error) {
         console.error('[Order Controller Error]', error);
         next(error);
@@ -608,15 +627,25 @@ const updateOrderStatus = async (req, res, next) => {
             order.orderStatus = newStatus;
             const updatedOrder = await order.save();
 
-            // Emit event to room
+            // Emit real-time status update to order room
             const io = req.app.get('io');
             if (io) {
-                // We typically use mongo ID for rooms as it's immutable and standard
+                const statusMessages = {
+                    PLACED: 'Your order has been placed successfully!',
+                    ACCEPTED: 'Your order has been accepted by the restaurant.',
+                    PREPARING: 'Your food is being prepared. 🍳',
+                    OUT_FOR_DELIVERY: 'Your order is out for delivery! 🛵',
+                    DELIVERED: 'Your order has been delivered. Enjoy your meal! 🎉',
+                    CANCELLED: 'Your order has been cancelled.',
+                };
                 io.to(`order_${order._id}`).emit('orderStatusUpdated', {
-                    status: newStatus,
                     orderId: order._id,
                     customId: order.customId,
+                    status: newStatus,
+                    message: statusMessages[newStatus] || `Order status updated to ${newStatus}`,
+                    updatedAt: new Date().toISOString(),
                 });
+                console.log(`[Socket] Emitted 'orderStatusUpdated' for Order #${order.customId} -> ${newStatus}`);
             }
 
             // Send Email Notification

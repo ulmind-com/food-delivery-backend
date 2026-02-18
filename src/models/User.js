@@ -36,18 +36,39 @@ const userSchema = new mongoose.Schema(
         },
         savedAddresses: [
             {
+                type: {
+                    type: String,
+                    enum: ['HOME', 'WORK', 'OTHER'],
+                    default: 'HOME',
+                },
                 addressLine1: String,
                 addressLine2: String,
                 city: String,
                 state: String,
                 postalCode: String,
-                country: String,
+                mobile: String,
                 coordinates: {
                     lat: Number,
                     lng: Number
                 }
             },
         ],
+        selectedAddress: {
+            addressLine1: String,
+            addressLine2: String,
+            city: String,
+            state: String,
+            postalCode: String,
+            country: String,
+            mobile: String,
+            type: {
+                type: String, // 'HOME', 'WORK', 'OTHER', 'CURRENT_LOCATION'
+            },
+            coordinates: {
+                lat: Number,
+                lng: Number,
+            },
+        },
         isActive: {
             type: Boolean,
             default: true,

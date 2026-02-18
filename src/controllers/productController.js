@@ -50,7 +50,32 @@ const getProducts = async (req, res, next) => {
 
         const products = await Product.find(query).populate('category', 'name customId');
 
-        res.json(products);
+        // Transform products to include dynamic discount info
+        const now = new Date();
+        const enrichedProducts = products.map(product => {
+            const p = product.toObject();
+
+            // Check if discount is active
+            const isDiscountActive = p.discountPercentage > 0 && p.discountExpiresAt && new Date(p.discountExpiresAt) > now;
+
+            if (isDiscountActive) {
+                p.hasDiscount = true;
+                p.variants = p.variants.map(v => ({
+                    ...v,
+                    originalPrice: v.price,
+                    price: Math.round(v.price * (1 - p.discountPercentage / 100)), // Updates the main displayed price
+                    discountedPrice: Math.round(v.price * (1 - p.discountPercentage / 100)) // Explicit field
+                }));
+                // Calculate time remaining in human readable format? Frontend can do it from discountExpiresAt
+            } else {
+                p.hasDiscount = false;
+                p.discountPercentage = 0;
+                p.discountExpiresAt = null;
+            }
+            return p;
+        });
+
+        res.json(enrichedProducts);
     } catch (error) {
         next(error);
     }
@@ -196,11 +221,94 @@ const deleteProduct = async (req, res, next) => {
     }
 };
 
+// @desc    Apply Discount to Product
+// @route   POST /api/menu/:id/discount
+// @access  Private/Admin
+const applyDiscount = async (req, res, next) => {
+    try {
+        const { percentage, durationInMinutes, duration } = req.body;
+        const product = await Product.findOne(resolveId(req.params.id));
+
+        if (!product) {
+            res.status(404);
+            throw new Error('Product not found');
+        }
+
+        // Validate percentage
+        if (percentage < 0 || percentage > 100) {
+            res.status(400);
+            throw new Error('Percentage must be between 0 and 100');
+        }
+
+        let expiryDate = null;
+
+        // Calculate Expiry
+        if (durationInMinutes) {
+            expiryDate = new Date(Date.now() + durationInMinutes * 60 * 1000);
+        } else if (duration) {
+            // duration: { days: 0, hours: 2, minutes: 30 }
+            const { days = 0, hours = 0, minutes = 0 } = duration;
+            const totalMinutes = (days * 24 * 60) + (hours * 60) + parseInt(minutes);
+            if (totalMinutes > 0) {
+                expiryDate = new Date(Date.now() + totalMinutes * 60 * 1000);
+            }
+        }
+
+        if (!expiryDate) {
+            res.status(400);
+            throw new Error('Please provide valid duration (durationInMinutes number OR duration object {days, hours, minutes})');
+        }
+
+        product.discountPercentage = percentage;
+        product.discountExpiresAt = expiryDate;
+
+        await product.save();
+
+        // Return enriched product
+        const enriched = product.toObject();
+        enriched.hasDiscount = true;
+        enriched.discountedPrice = product.variants.map(v => ({
+            name: v.name,
+            originalPrice: v.price,
+            discountedPrice: Math.round(v.price * (1 - percentage / 100))
+        }));
+
+        res.json({ message: 'Discount applied', product: enriched });
+    } catch (error) {
+        next(error);
+    }
+};
+
+// @desc    Remove Discount from Product
+// @route   DELETE /api/menu/:id/discount
+// @access  Private/Admin
+const removeDiscount = async (req, res, next) => {
+    try {
+        const product = await Product.findOne(resolveId(req.params.id));
+
+        if (!product) {
+            res.status(404);
+            throw new Error('Product not found');
+        }
+
+        product.discountPercentage = 0;
+        product.discountExpiresAt = null;
+
+        await product.save();
+
+        res.json({ message: 'Discount removed', product });
+    } catch (error) {
+        next(error);
+    }
+};
+
 module.exports = {
     getProducts,
     getAdminProducts,
     getProductById,
     createProduct,
     updateProduct,
-    deleteProduct
+    deleteProduct,
+    applyDiscount,
+    removeDiscount
 };

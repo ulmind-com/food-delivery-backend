@@ -4,7 +4,7 @@ const Restaurant = require('../models/Restaurant');
 const getRestaurantInstance = async () => {
     let restaurant = await Restaurant.findOne();
     if (!restaurant) {
-        restaurant = await Restaurant.create({ name: 'My Restaurant' }); // Default
+        restaurant = await Restaurant.create({ name: 'My Restaurant' });
     }
     return restaurant;
 };
@@ -42,4 +42,32 @@ const updateRestaurant = async (req, res, next) => {
     }
 };
 
-module.exports = { getRestaurant, updateRestaurant };
+// @desc    Set restaurant location (lat/lng) - Admin
+// @route   PUT /api/restaurant/location
+// @access  Private/Admin
+const setRestaurantLocation = async (req, res, next) => {
+    try {
+        const { lat, lng, address } = req.body;
+
+        if (!lat || !lng) {
+            res.status(400);
+            throw new Error('lat and lng are required');
+        }
+
+        const restaurant = await getRestaurantInstance();
+        restaurant.location = { lat: parseFloat(lat), lng: parseFloat(lng) };
+        if (address) restaurant.address = address;
+
+        const updated = await restaurant.save();
+
+        res.json({
+            message: 'Restaurant location updated successfully',
+            location: updated.location,
+            address: updated.address,
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
+module.exports = { getRestaurant, updateRestaurant, setRestaurantLocation };
