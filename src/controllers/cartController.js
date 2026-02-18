@@ -71,21 +71,32 @@ const addToCart = async (req, res, next) => {
             cart = new Cart({ user: req.user._id, items: [] });
         }
 
-        // Check if item already exists
-        const itemIndex = cart.items.findIndex(
+        // Check for active discount
+        const now = new Date();
+        const isDiscountActive = product.discountPercentage > 0 && product.discountExpiresAt && new Date(product.discountExpiresAt) > now;
+
+        let finalPrice = selectedVariantPrice;
+        if (isDiscountActive) {
+            finalPrice = Math.round(selectedVariantPrice * (1 - product.discountPercentage / 100));
+        }
+
+        // Check if item already exists in cart with same variant
+        const existingItemIndex = cart.items.findIndex(
             (item) => item.product.toString() === productId && item.variant === selectedVariantName
         );
 
-        if (itemIndex > -1) {
+        if (existingItemIndex > -1) {
             // Update quantity
-            cart.items[itemIndex].quantity += quantity || 1;
+            cart.items[existingItemIndex].quantity += quantity || 1;
+            // Update price just in case it changed (e.g. discount applied recently)
+            cart.items[existingItemIndex].price = finalPrice;
         } else {
             // Add new item
             cart.items.push({
                 product: productId,
                 variant: selectedVariantName,
                 quantity: quantity || 1,
-                price: selectedVariantPrice,
+                price: finalPrice,
                 name: product.name,
                 imageURL: product.imageURL
             });
