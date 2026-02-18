@@ -1,28 +1,34 @@
-const { Client, LocalAuth, MessageMedia } = require('whatsapp-web.js');
+const { Client, RemoteAuth, MessageMedia } = require('whatsapp-web.js');
+const { MongoStore } = require('wwebjs-mongo');
+const mongoose = require('mongoose');
 const qrcode = require('qrcode-terminal');
 
 let client;
 let isReady = false;
 
 const initialize = async () => {
-    console.log('[WhatsApp] Initializing Client...');
+    console.log('[WhatsApp] Initializing Client with RemoteAuth...');
+
+    const store = new MongoStore({ mongoose: mongoose });
 
     client = new Client({
-        authStrategy: new LocalAuth(),
+        authStrategy: new RemoteAuth({
+            store: store,
+            backupSyncIntervalMs: 300000 // Backup session every 5 mins
+        }),
         puppeteer: {
             headless: true,
             args: [
                 '--no-sandbox',
                 '--disable-setuid-sandbox',
                 '--disable-dev-shm-usage',
-                '--disable-gpu',
-                '--no-first-run',
-                '--no-zygote',
-                // '--single-process', // Sometimes helps, sometimes hurts
+                '--disable-accelerated-2d-canvas',
+                '--disable-gpu'
             ],
-            timeout: 60000 // Increase timeout
+            authTimeoutMs: 60000,
+            // executablePath is collected from environment variables in Docker
+            // Do NOT set it manually here for local dev unless needed.
         }
-        // Removed webVersionCache as it caused navigation errors
     });
 
     client.on('qr', (qr) => {
@@ -35,6 +41,10 @@ const initialize = async () => {
         isReady = true;
     });
 
+    client.on('remote_session_saved', () => {
+        console.log('[WhatsApp] Remote session saved to DB.');
+    });
+
     client.on('auth_failure', (msg) => {
         console.error('[WhatsApp] Auth Failure:', msg);
     });
@@ -42,20 +52,12 @@ const initialize = async () => {
     client.on('disconnected', (reason) => {
         console.log('[WhatsApp] Client was disconnected:', reason);
         isReady = false;
-        // Optional: Re-initialize after a delay
-        // setTimeout(() => {
-        //     console.log('[WhatsApp] Re-initializing...');
-        //     client.initialize();
-        // }, 5000);
     });
 
     try {
         await client.initialize();
     } catch (err) {
         console.error('[WhatsApp] Initialization Error:', err.message);
-        if (err.message.includes('Execution context was destroyed')) {
-            console.error('[WhatsApp] CRITICAL: Auth session corrupted or browser crashed. Please delete .wwebjs_auth folder and restart.');
-        }
     }
 };
 
