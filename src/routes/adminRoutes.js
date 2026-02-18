@@ -21,6 +21,29 @@ const { protect, admin } = require('../middleware/authMiddleware');
  *     responses:
  *       200:
  *         description: Dashboard statistics retrieved successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 totalRevenue:
+ *                   type: number
+ *                 todaysRevenue:
+ *                   type: number
+ *                   description: Revenue for today (IST)
+ *                 todaysOrders:
+ *                   type: number
+ *                   description: Total number of non-cancelled orders today (IST)
+ *                 totalOrders:
+ *                   type: number
+ *                 topSellingItems:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                 recentOrders:
+ *                   type: array
+ *                   items:
+ *                     type: object
  *       401:
  *         description: Not authorized
  *       403:

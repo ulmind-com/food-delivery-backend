@@ -35,10 +35,21 @@ const productSchema = new mongoose.Schema(
                 price: { type: Number, required: true },
             },
         ],
-        isAvailable: {
+        isVeg: {
             type: Boolean,
             default: true,
         },
+        // Discount System
+        discountPercentage: {
+            type: Number,
+            default: 0,
+            min: 0,
+            max: 100
+        },
+        discountExpiresAt: {
+            type: Date,
+            default: null
+        }, // If null or past date, discount is invalid
     },
     {
         timestamps: true,

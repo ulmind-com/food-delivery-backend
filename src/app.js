@@ -5,7 +5,7 @@ const swaggerUi = require('swagger-ui-express');
 const swaggerSpec = require('./config/swagger');
 
 const helmet = require('helmet');
-const rateLimit = require('express-rate-limit');
+// Rate limit import removed
 
 // Initialize app
 const app = express();
@@ -38,12 +38,7 @@ app.use((req, res, next) => {
 
 // Security Middleware
 app.use(helmet());
-
-const limiter = rateLimit({
-    windowMs: 15 * 60 * 1000,
-    max: 100,
-});
-app.use(limiter);
+// Rate limiting removed as per request
 
 // Middleware
 app.use(express.json());

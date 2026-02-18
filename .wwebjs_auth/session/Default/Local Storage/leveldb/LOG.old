@@ -1,3 +1,6 @@
-2026/02/18-04:09:31.598 16c8 Reusing MANIFEST E:\Projects-New\Food Delivery App\.wwebjs_auth\session\Default\Local Storage\leveldb/MANIFEST-000001
-2026/02/18-04:09:31.610 16c8 Recovering log #13
-2026/02/18-04:09:31.612 16c8 Reusing old log E:\Projects-New\Food Delivery App\.wwebjs_auth\session\Default\Local Storage\leveldb/000013.log 
+2026/02/19-00:48:55.758 32fc Reusing MANIFEST E:\Projects-New\Food Delivery App\.wwebjs_auth\session\Default\Local Storage\leveldb/MANIFEST-000001
+2026/02/19-00:48:55.763 32fc Recovering log #26
+2026/02/19-00:48:55.764 32fc Reusing old log E:\Projects-New\Food Delivery App\.wwebjs_auth\session\Default\Local Storage\leveldb/000026.log 
+2026/02/19-01:39:10.271 32fc Level-0 table #30: started
+2026/02/19-01:39:10.317 32fc Level-0 table #30: 18089 bytes OK
+2026/02/19-01:39:10.394 32fc Delete type=0 #26

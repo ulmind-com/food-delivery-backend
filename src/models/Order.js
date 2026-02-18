@@ -47,19 +47,18 @@ const orderSchema = new mongoose.Schema(
             required: true,
         },
         deliveryAddress: {
-            // Check if we want strictly string or object. 
-            // Plan said "store a full object".
-            // To be backward compatible or robust, we can use Mixed or sub-schema.
-            // Let's use a sub-schema for strictness if possible, but existing data might be string?
-            // "Storing as string for simplicity" was the old comment.
-            // Let's make it flexible: Object with fields.
             addressLine1: String,
             addressLine2: String,
             city: String,
             state: String,
             postalCode: String,
             country: String,
-            mobile: String, // Contact for delivery
+            mobile: String,
+        },
+        // GPS coordinates for the delivery location (used for map display)
+        deliveryCoordinates: {
+            lat: Number,
+            lng: Number,
         },
         paymentMethod: {
             type: String,

@@ -4,16 +4,60 @@ const User = require('../models/User');
 // @desc    Get Admin Dashboard Stats
 // @route   GET /api/admin/dashboard
 // @access  Private/Admin
+// Helper to get IST Start and End of Day (in UTC Date objects)
+const getISTDateRange = (specificDate = new Date()) => {
+    // 1. Get current time in IST
+    // We explicitly convert to IST string, then parse back
+    const istString = specificDate.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' });
+    const istDate = new Date(istString);
+
+    // 2. Set to Start of Day (00:00:00)
+    const startIST = new Date(istDate);
+    startIST.setHours(0, 0, 0, 0);
+
+    // 3. Set to End of Day (23:59:59)
+    const endIST = new Date(istDate);
+    endIST.setHours(23, 59, 59, 999);
+
+    // 4. Convert BACK to UTC by subtracting the offset (5h 30m)
+    // Actually, since we created 'startIST' from a string like "2/18/2026, 10:00:00 PM",
+    // JS assumes that 'startIST' is in *Local System Time* (which might be UTC).
+    // But conceptually, 'startIST' holds the correct *value* for IST clock.
+    // Wait, the safest way is to use generic date manipulation.
+
+    // Better approach:
+    // Create Date from UTC, offset by -5.5 hours? No.
+
+    // Let's stick to simple offset math.
+    const offset = 5.5 * 60 * 60 * 1000;
+
+    // Current UTC time
+    const nowUTC = specificDate.getTime();
+    // Current IST time = UTC + 5.5
+    const nowIST = nowUTC + offset;
+
+    // Start of Day in IST (number)
+    const startISTTime = new Date(nowIST).setUTCHours(0, 0, 0, 0);
+    const endISTTime = new Date(nowIST).setUTCHours(23, 59, 59, 999);
+
+    // Convert back to absolute UTC for DB Query
+    // DB stores UTC. So if IST is 00:00, UTC is -5:30.
+    const startQuery = new Date(startISTTime - offset);
+    const endQuery = new Date(endISTTime - offset);
+
+    return { start: startQuery, end: endQuery };
+};
+
+// @desc    Get Admin Dashboard Stats
+// @route   GET /api/admin/dashboard
+// @access  Private/Admin
 const getDashboardStats = async (req, res, next) => {
     try {
-        // 1. Total Revenue (Sum of 'finalAmount' for 'DELIVERED' or 'PAID' orders)
-        // Note: Assuming 'PAID' paymentStatus signifies revenue, or 'DELIVERED' orderStatus.
-        // Let's use orderStatus = 'DELIVERED' for actual completed revenue, or paymentStatus = 'PAID'.
-        // The requirement says: "Sum of all 'PAID' or 'DELIVERED' orders".
-
+        // 1. Total Revenue (All Time)
         const revenue = await Order.aggregate([
             {
                 $match: {
+                    orderStatus: { $ne: 'CANCELLED' },
                     $or: [{ paymentStatus: 'PAID' }, { orderStatus: 'DELIVERED' }],
                 },
             },
@@ -25,11 +69,38 @@ const getDashboardStats = async (req, res, next) => {
             },
         ]);
 
-        // 2. Total Orders Count
-        const totalOrders = await Order.countDocuments();
+        // 2. Today's Revenue & Orders Count (IST)
+        const { start: startToday, end: endToday } = getISTDateRange();
 
-        // 3. Top Selling Items
+        // Parallelize today's aggregation
+        const [todaysRevenueAgg, todaysOrdersCount] = await Promise.all([
+            Order.aggregate([
+                {
+                    $match: {
+                        createdAt: { $gte: startToday, $lte: endToday },
+                        orderStatus: { $ne: 'CANCELLED' },
+                        $or: [{ paymentStatus: 'PAID' }, { orderStatus: 'DELIVERED' }],
+                    },
+                },
+                {
+                    $group: {
+                        _id: null,
+                        revenue: { $sum: '$finalAmount' },
+                    },
+                },
+            ]),
+            Order.countDocuments({
+                createdAt: { $gte: startToday, $lte: endToday },
+                orderStatus: { $ne: 'CANCELLED' }
+            })
+        ]);
+
+        // 3. Total Orders Count (Non-cancelled)
+        const totalOrders = await Order.countDocuments({ orderStatus: { $ne: 'CANCELLED' } });
+
+        // 4. Top Selling Items
         const topSellingItems = await Order.aggregate([
+            { $match: { orderStatus: { $ne: 'CANCELLED' } } },
             { $unwind: '$items' },
             {
                 $group: {
@@ -57,7 +128,7 @@ const getDashboardStats = async (req, res, next) => {
             },
         ]);
 
-        // 4. Recent 5 Orders
+        // 5. Recent 5 Orders
         const recentOrders = await Order.find()
             .sort({ createdAt: -1 })
             .limit(5)
@@ -65,7 +136,9 @@ const getDashboardStats = async (req, res, next) => {
 
         res.json({
             totalRevenue: revenue[0] ? revenue[0].totalRevenue : 0,
+            todaysRevenue: todaysRevenueAgg[0] ? todaysRevenueAgg[0].revenue : 0,
             totalOrders,
+            todaysOrders: todaysOrdersCount,
             topSellingItems,
             recentOrders,
         });
@@ -74,31 +147,93 @@ const getDashboardStats = async (req, res, next) => {
     }
 };
 
+// Helper to interpret a date string as IST and convert to UTC Date
+const parseDateAsIST = (dateStr, isEndOfDay = false) => {
+    // If it's a full ISO string with timezone (e.g. 2026-02-18T10:00:00+05:30), rely on Date constructor
+    if (dateStr.includes('+') || dateStr.endsWith('Z')) {
+        return new Date(dateStr);
+    }
+
+    // If it's a simple date string (YYYY-MM-DD) or datetime without offset
+    // We assume the user meant this time IN IST.
+    // E.g. "2026-02-18" -> 2026-02-18 00:00:00 IST
+
+    const dateObj = new Date(dateStr);
+
+    // If invalid
+    if (isNaN(dateObj.getTime())) return new Date(); // Fallback?
+
+    if (isEndOfDay) {
+        // Set to 23:59:59.999 "Local" (which we treat as IST)
+        dateObj.setHours(23, 59, 59, 999);
+    } else {
+        // Set to 00:00:00.000
+        dateObj.setHours(0, 0, 0, 0);
+    }
+
+    // Now, dateObj holds the correct "Clock Time" but in the Server's timezone (likely UTC/Local).
+    // The user MEANT this clock time to be IST.
+    // IST is UTC + 5:30. 
+    // So 00:00 IST = previous day 18:30 UTC.
+    // If Server interprets "2026-02-18 00:00" as UTC, we need to subtract 5.5 hours to get the actual UTC timestamp of 00:00 IST.
+
+    // HOWEVER, if the server itself is in IST (which metadata says it is), 
+    // then 'new Date("2026-02-18")' MIGHT already be 00:00 IST (UTC-5.5).
+    // Let's rely on the offset manually to be safe and server-agnostic/consistent.
+
+    // 1. Get the Timestamp of the "Clock Time" assuming it was UTC
+    // We use getUTC* methods to reconstruct the "Clock Time" integers
+    const year = dateObj.getFullYear();
+    const month = dateObj.getMonth();
+    const day = dateObj.getDate();
+    const hours = dateObj.getHours();
+    const minutes = dateObj.getMinutes();
+    const seconds = dateObj.getSeconds();
+
+    // 2. Create a UTC date with these exact components
+    const utcRepresentation = Date.UTC(year, month, day, hours, minutes, seconds);
+
+    // 3. Subtract 5.5 hours (IST Offset) to get the actual Point-in-Time
+    const istOffsetMs = 5.5 * 60 * 60 * 1000;
+    const actualTimestamp = utcRepresentation - istOffsetMs;
+
+    return new Date(actualTimestamp);
+};
+
 // @desc    Get Advanced Analytics (Custom Date Range)
 // @route   GET /api/admin/analytics
 // @access  Private/Admin
 const getAnalytics = async (req, res, next) => {
     try {
         let { startDate, endDate } = req.query;
+        let start, end;
 
-        // Default to Today if no dates provided
+        // Default to Today (IST) if no dates provided
         if (!startDate || !endDate) {
-            const now = new Date();
-            const startOfDay = new Date(now.setHours(0, 0, 0, 0));
-            const endOfDay = new Date(now.setHours(23, 59, 59, 999));
-            startDate = startOfDay.toISOString();
-            endDate = endOfDay.toISOString();
+            const range = getISTDateRange();
+            start = range.start;
+            end = range.end;
+        } else {
+            // Respect provided dates but interpret them as IST
+            // e.g. startDate="2026-02-18" -> 00:00 IST
+            // endDate="2026-02-18" -> 23:59 IST (if we treat endDate as inclusive whole day? Usually analytics range is inclusive)
+            // If the user sends "2026-02-18" for both, they expect the full day.
+
+            // Note: If frontend sends full ISO timestamps, our helper might strip time if we just use setHours(0,0,0,0).
+            // But usually custom range picker sends YYYY-MM-DD.
+            // Let's assume startDate is Start of that day, endDate is End of that day.
+
+            start = parseDateAsIST(startDate, false);
+            end = parseDateAsIST(endDate, true); // Treat endDate as end of that day (inclusive)
         }
 
-        const start = new Date(startDate);
-        const end = new Date(endDate);
-
-        // 1. Revenue (Only PAID orders: Online PAID or COD Delivered/Paid)
+        // 1. Revenue
         const revenueStats = await Order.aggregate([
             {
                 $match: {
                     createdAt: { $gte: start, $lte: end },
-                    paymentStatus: 'PAID'
+                    orderStatus: { $ne: 'CANCELLED' },
+                    $or: [{ paymentStatus: 'PAID' }, { orderStatus: 'DELIVERED' }]
                 }
             },
             {
@@ -110,9 +245,10 @@ const getAnalytics = async (req, res, next) => {
             }
         ]);
 
-        // 2. Total Orders (Volume)
+        // 2. Total Orders (Volume) - Non-cancelled
         const totalOrders = await Order.countDocuments({
-            createdAt: { $gte: start, $lte: end }
+            createdAt: { $gte: start, $lte: end },
+            orderStatus: { $ne: 'CANCELLED' }
         });
 
         // 3. New Signups (Details)
@@ -150,7 +286,7 @@ const getAnalytics = async (req, res, next) => {
             {
                 $project: {
                     _id: 1,
-                    name: { $arrayElemAt: ['$product.name', 0] }, // Fix: Get name from lookup
+                    name: { $arrayElemAt: ['$product.name', 0] },
                     totalSold: 1,
                     revenue: 1,
                     imageURL: { $arrayElemAt: ['$product.imageURL', 0] }
@@ -176,7 +312,7 @@ const getAnalytics = async (req, res, next) => {
         // Ensure all statuses are present
         const allStatuses = ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED'];
         const statusBreakdown = {};
-        allStatuses.forEach(s => statusBreakdown[s] = 0); // Init 0
+        allStatuses.forEach(s => statusBreakdown[s] = 0);
 
         statusBreakdownAgg.forEach(item => {
             statusBreakdown[item._id] = item.count;
@@ -188,7 +324,7 @@ const getAnalytics = async (req, res, next) => {
             paidOrdersCount: revenueStats[0] ? revenueStats[0].count : 0,
             totalOrders,
             newUsersCount: newUsers.length,
-            newUsers: newUsers, // Exposed details
+            newUsers: newUsers,
             topItems,
             statusBreakdown
         });

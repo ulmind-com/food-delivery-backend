@@ -7,6 +7,8 @@ const {
     createProduct,
     updateProduct,
     deleteProduct,
+    applyDiscount,
+    removeDiscount,
 } = require('../controllers/productController');
 const { protect, admin } = require('../middleware/authMiddleware');
 
@@ -178,5 +180,74 @@ router.route('/:id')
     .get(getProductById)
     .put(protect, admin, updateProduct)
     .delete(protect, admin, deleteProduct);
+
+/**
+ * @swagger
+ * /api/menu/{id}/discount:
+ *   post:
+ *     summary: Apply/Edit Discount on a Product
+ *     tags: [Menu]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: Product ID or CustomID
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - percentage
+ *             properties:
+ *               percentage:
+ *                 type: number
+ *                 description: Discount percentage (0-100)
+ *               durationInMinutes:
+ *                 type: number
+ *                 description: Duration in minutes
+ *               duration:
+ *                 type: object
+ *                 description: Duration object (alternative to durationInMinutes)
+ *                 properties:
+ *                   days:
+ *                     type: number
+ *                   hours:
+ *                     type: number
+ *                   minutes:
+ *                     type: number
+ *     responses:
+ *       200:
+ *         description: Discount applied
+ *       400:
+ *         description: Invalid input
+ *       404:
+ *         description: Product not found
+ *   delete:
+ *     summary: Remove Discount from a Product
+ *     tags: [Menu]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: Product ID or CustomID
+ *     responses:
+ *       200:
+ *         description: Discount removed
+ *       404:
+ *         description: Product not found
+ */
+router.route('/:id/discount')
+    .post(protect, admin, applyDiscount)
+    .delete(protect, admin, removeDiscount);
 
 module.exports = router;

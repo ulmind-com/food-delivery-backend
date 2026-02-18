@@ -30,6 +30,54 @@ const {
 
 /**
  * @swagger
+ * /api/orders/ws-docs:
+ *   get:
+ *     summary: "WebSocket: Real-time Order Status (Socket.IO)"
+ *     tags: [Orders]
+ *     description: |
+ *       ## Real-time Order Tracking via Socket.IO
+ *
+ *       Connect to the server using Socket.IO and subscribe to order status updates.
+ *
+ *       ### Connection
+ *       ```js
+ *       const socket = io('http://localhost:5000');
+ *       ```
+ *
+ *       ### Subscribe to an Order Room
+ *       Emit `joinOrder` with the MongoDB Order ID to start receiving updates:
+ *       ```js
+ *       socket.emit('joinOrder', '6994eff7ec3a04191cc633c7');
+ *       ```
+ *
+ *       ### Listen for Status Updates
+ *       ```js
+ *       socket.on('orderStatusUpdated', (data) => {
+ *         console.log(data);
+ *         // {
+ *         //   orderId: '6994eff7ec3a04191cc633c7',
+ *         //   customId: 'ORD-33',
+ *         //   status: 'PREPARING',
+ *         //   message: 'Your food is being prepared. 🍳',
+ *         //   updatedAt: '2026-02-18T13:00:00.000Z'
+ *         // }
+ *       });
+ *       ```
+ *
+ *       ### Status Flow
+ *       `PLACED` → `ACCEPTED` → `PREPARING` → `OUT_FOR_DELIVERY` → `DELIVERED`
+ *
+ *       ### New Order Event (Admin Dashboard)
+ *       ```js
+ *       socket.on('newOrder', (order) => { ... });
+ *       ```
+ *     responses:
+ *       200:
+ *         description: WebSocket documentation (not a real HTTP endpoint)
+ */
+
+/**
+ * @swagger
  * /api/orders/payment/create:
  *   post:
  *     summary: Initiate Checkout (Generate Razorpay Order)
