@@ -1,6 +1,7 @@
 const Cart = require('../models/Cart');
 const Product = require('../models/Product');
 const Coupon = require('../models/Coupon');
+const Order = require('../models/Order');
 
 // @desc    Get user's cart
 // @route   GET /api/cart
@@ -12,10 +13,6 @@ const getCart = async (req, res, next) => {
         if (!cart) {
             cart = await Cart.create({ user: req.user._id, items: [] });
         }
-
-        // Recalculate totals with coupon if applied (dynamic check)
-        // ... (Optional: validated coupon on get?)
-        // For now returning as is.
 
         res.json(cart);
     } catch (error) {
@@ -29,7 +26,6 @@ const getCart = async (req, res, next) => {
 const addToCart = async (req, res, next) => {
     try {
         const { productId, quantity } = req.body;
-        // removed variant from req.body as user wants auto-select
 
         const product = await Product.findById(productId);
         if (!product) {
@@ -42,16 +38,11 @@ const addToCart = async (req, res, next) => {
         let selectedVariantPrice = 0;
 
         if (req.body.variant) {
-            // Support explicit variant if passed, though user said "dont add"
-            // We can keep it backward compatible or strict. 
-            // Let's allow it but default if missing.
             selectedVariantName = req.body.variant;
         } else if (product.variants && product.variants.length > 0) {
             selectedVariantName = product.variants[0].name;
             selectedVariantPrice = product.variants[0].price;
         } else {
-            // If no variants defined in schema logic, implies base price? 
-            // But schema enforces variants. 
             res.status(400);
             throw new Error('Product has no variants configuration');
         }
@@ -251,11 +242,6 @@ const applyCouponToCart = async (req, res, next) => {
             throw new Error(`Minimum order value of ₹${coupon.minOrderValue} required`);
         }
 
-        // Note: Global usage limit is NOT checked/decremented here.
-        // It is checked strictly at Order Placement. 
-        // We can optionally check current usage to given user a hint "Hurry up!",
-        // but locking it here is complex without expiration.
-
         cart.appliedCoupon = code;
         await cart.save();
 
@@ -346,6 +332,112 @@ const getCartBill = async (req, res, next) => {
     }
 };
 
+// @desc    Reorder items from a past order
+// @route   POST /api/cart/reorder
+// @access  Private
+const reorder = async (req, res, next) => {
+    try {
+        console.log('[Reorder] Request received');
+        const { orderId } = req.body;
+
+        if (!orderId) {
+            console.error('[Reorder] No orderId provided');
+            res.status(400);
+            throw new Error('Order ID is required');
+        }
+
+        console.log(`[Reorder] Fetching order: ${orderId}`);
+        const order = await Order.findById(orderId).populate('items.product');
+
+        if (!order) {
+            console.error('[Reorder] Order not found');
+            res.status(404);
+            throw new Error('Order not found');
+        }
+
+        // Verify ownership
+        if (order.customer.toString() !== req.user._id.toString() && req.user.role !== 'admin') {
+            console.error('[Reorder] Unauthorized access');
+            res.status(401);
+            throw new Error('Not authorized to reorder this order');
+        }
+
+        console.log('[Reorder] Fetching/Creating cart');
+        let cart = await Cart.findOne({ user: req.user._id });
+        if (!cart) {
+            cart = new Cart({ user: req.user._id, items: [] });
+        }
+
+        // Strategy: Clear cart and add valid items
+        cart.items = [];
+        cart.appliedCoupon = null;
+
+        const now = new Date();
+        console.log(`[Reorder] Processing ${order.items.length} items from order`);
+
+        for (const item of order.items) {
+            if (!item.product) {
+                console.log('[Reorder] Skipping item with null product ref');
+                continue;
+            }
+
+            const productId = item.product._id || item.product;
+            console.log(`[Reorder] Processing product: ${productId}`);
+            const product = await Product.findById(productId);
+
+            if (product && product.isAvailable) {
+                // Determine current price (check discounts)
+                let price = 0;
+
+                if (item.variant) {
+                    const variantFound = product.variants.find(v => v.name === item.variant);
+                    if (variantFound) price = variantFound.price;
+                }
+
+                // Fallback to first variant if specific variant not found
+                if (!price && product.variants.length > 0) {
+                    price = product.variants[0].price;
+                    console.log(`[Reorder] Variant '${item.variant}' not found/priced, using default: ${price}`);
+                }
+
+                if (!price) {
+                    console.log(`[Reorder] No valid price found for product ${product.name}`);
+                    continue;
+                }
+
+                // Check discount
+                const isDiscountActive = product.discountPercentage > 0 && product.discountExpiresAt && new Date(product.discountExpiresAt) > now;
+                if (isDiscountActive) {
+                    const original = price;
+                    price = Math.round(price * (1 - product.discountPercentage / 100));
+                    console.log(`[Reorder] Applying discount: ${original} -> ${price}`);
+                }
+
+                cart.items.push({
+                    product: product._id,
+                    variant: item.variant || product.variants[0].name,
+                    quantity: item.quantity,
+                    price: price,
+                    name: product.name,
+                    imageURL: product.imageURL
+                });
+            } else {
+                console.log(`[Reorder] Product ${productId} is unavailable or not found`);
+            }
+        }
+
+        console.log('[Reorder] Saving cart');
+        await cart.save();
+        cart = await Cart.findOne({ user: req.user._id }).populate('items.product', 'name imageURL');
+
+        console.log('[Reorder] Success');
+        res.json({ message: 'Cart updated from past order', cart });
+    } catch (error) {
+        console.error('[Reorder] Error:', error);
+        next(error);
+    }
+};
+
 module.exports = {
     getCart,
     addToCart,
@@ -354,5 +446,6 @@ module.exports = {
     clearCart,
     applyCouponToCart,
     removeCouponFromCart,
-    getCartBill
+    getCartBill,
+    reorder
 };

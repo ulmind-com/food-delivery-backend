@@ -9,6 +9,7 @@ const {
     applyCouponToCart,
     removeCouponFromCart,
     getCartBill,
+    reorder
 } = require('../controllers/cartController');
 const { protect } = require('../middleware/authMiddleware');
 
@@ -186,5 +187,34 @@ router.delete('/coupon', protect, removeCouponFromCart);
 router.route('/:itemId')
     .put(protect, updateCartItem)
     .delete(protect, removeFromCart);
+
+/**
+ * @swagger
+ * /api/cart/reorder:
+ *   post:
+ *     summary: Reorder items from a past order (Clears current cart)
+ *     tags: [Cart]
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - orderId
+ *             properties:
+ *               orderId:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Cart updated with reordered items
+ *       404:
+ *         description: Order not found
+ *       401:
+ *         description: Not authorized
+ */
+router.route('/reorder').post(protect, reorder);
 
 module.exports = router;

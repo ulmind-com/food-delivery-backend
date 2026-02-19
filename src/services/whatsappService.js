@@ -13,8 +13,10 @@ const initialize = async () => {
 
     client = new Client({
         authStrategy: new RemoteAuth({
+            clientId: 'foodie-client', // Explicit ID to prevent 'undefined' in path
             store: store,
-            backupSyncIntervalMs: 300000 // Backup session every 5 mins
+            dataPath: './.wwebjs_auth', // Force a local path instead of temp
+            backupSyncIntervalMs: 300000
         }),
         puppeteer: {
             headless: true,
