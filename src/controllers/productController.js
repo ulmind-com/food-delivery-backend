@@ -124,6 +124,7 @@ const createProduct = async (req, res, next) => {
             type,
             variants,
             isAvailable,
+            hsnCode, cgst, sgst, igst
         } = req.body;
 
         // Resolve Category ID if customId provided
@@ -148,6 +149,7 @@ const createProduct = async (req, res, next) => {
             type,
             variants,
             isAvailable,
+            hsnCode, cgst: cgst || 0, sgst: sgst || 0, igst: igst || 0
         });
 
         const createdProduct = await product.save();
@@ -170,6 +172,7 @@ const updateProduct = async (req, res, next) => {
             type,
             variants,
             isAvailable,
+            hsnCode, cgst, sgst, igst
         } = req.body;
 
         const product = await Product.findOne(resolveId(req.params.id));
@@ -191,6 +194,11 @@ const updateProduct = async (req, res, next) => {
             product.variants = variants || product.variants;
             product.isAvailable =
                 isAvailable !== undefined ? isAvailable : product.isAvailable;
+
+            if (hsnCode !== undefined) product.hsnCode = hsnCode;
+            if (cgst !== undefined) product.cgst = cgst;
+            if (sgst !== undefined) product.sgst = sgst;
+            if (igst !== undefined) product.igst = igst;
 
             const updatedProduct = await product.save();
             res.json(updatedProduct);

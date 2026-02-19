@@ -35,7 +35,7 @@ const userSchema = new mongoose.Schema(
             default: 'Customer',
         },
         savedAddresses: [
-            {
+            new mongoose.Schema({
                 type: {
                     type: String,
                     enum: ['HOME', 'WORK', 'OTHER'],
@@ -51,7 +51,7 @@ const userSchema = new mongoose.Schema(
                     lat: Number,
                     lng: Number
                 }
-            },
+            }, { timestamps: true })
         ],
         selectedAddress: {
             addressLine1: String,

@@ -41,7 +41,7 @@ const {
  *
  *       ### Connection
  *       ```js
- *       const socket = io('http://localhost:5000');
+ *       const socket = io('https://food-delivery-backend-0aib.onrender.com');
  *       ```
  *
  *       ### Subscribe to an Order Room
@@ -168,6 +168,17 @@ const {
  *                       type: number
  *               totalAmount:
  *                 type: number
+ *               totalTax:
+ *                 type: number
+ *               taxBreakdown:
+ *                 type: object
+ *                 properties:
+ *                   cgstTotal:
+ *                     type: number
+ *                   sgstTotal:
+ *                     type: number
+ *                   igstTotal:
+ *                     type: number
  *               discountApplied:
  *                 type: number
  *               finalAmount:

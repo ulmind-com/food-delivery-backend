@@ -32,6 +32,10 @@ const orderSchema = new mongoose.Schema(
                     type: Number, // Price at time of order
                     required: true,
                 },
+                cgst: Number,
+                sgst: Number,
+                igst: Number,
+                hsnCode: String,
             },
         ],
         totalAmount: {
@@ -46,6 +50,11 @@ const orderSchema = new mongoose.Schema(
             type: Number,
             required: true,
         },
+        // Tax Breakdowns
+        taxAmount: { type: Number, default: 0 },
+        cgstTotal: { type: Number, default: 0 },
+        sgstTotal: { type: Number, default: 0 },
+        igstTotal: { type: Number, default: 0 },
         deliveryAddress: {
             addressLine1: String,
             addressLine2: String,
@@ -94,6 +103,12 @@ const orderSchema = new mongoose.Schema(
                 'CANCELLED',
             ],
             default: 'PLACED',
+        },
+        cancellationReason: {
+            type: String, // Reason for cancellation (User or Admin provided)
+        },
+        deliveryInstruction: {
+            type: String, // Special instructions from user (e.g. "Leave at door", "Dont ring bell")
         },
     },
     {

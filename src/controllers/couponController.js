@@ -2,6 +2,7 @@ const Coupon = require('../models/Coupon');
 const User = require('../models/User');
 const schedule = require('node-schedule');
 const { sendCouponBroadcast } = require('../utils/email.service');
+const { scheduleCouponBlast, cancelCouponBlast } = require('../utils/schedulerUtils');
 
 // @desc    Create a coupon
 // @route   POST /api/coupons
@@ -186,6 +187,9 @@ const getCoupons = async (req, res, next) => {
 // @desc    Update a coupon
 // @route   PUT /api/coupons/:id
 // @access  Private/Admin
+// @desc    Update a coupon
+// @route   PUT /api/coupons/:id
+// @access  Private/Admin
 const updateCoupon = async (req, res, next) => {
     try {
         const coupon = await Coupon.findById(req.params.id);
@@ -216,6 +220,12 @@ const updateCoupon = async (req, res, next) => {
             discountAmount = discountPercent;
         }
 
+        // Check if important fields changed to trigger reschedule
+        const oldValidFrom = new Date(coupon.validFrom).getTime();
+        const newValidFrom = validFrom ? new Date(validFrom).getTime() : oldValidFrom;
+        const oldIsActive = coupon.isActive;
+        const newIsActive = isActive !== undefined ? isActive : oldIsActive;
+
         coupon.code = code || coupon.code;
         coupon.name = name || coupon.name;
         coupon.description = description || coupon.description;
@@ -231,7 +241,32 @@ const updateCoupon = async (req, res, next) => {
             coupon.isActive = isActive;
         }
 
+        // If date changed or reactivated, reset broadcast status to allow re-sending? 
+        // User requested: "when do edit and change date time for active it also send email"
+        // So we assume if validFrom is changed, we treat it as a new event if it hasn't happened yet or even if it has.
+        // But to avoid spam, maybe only if validFrom is updated to a future date?
+        // Let's reset isBroadcasted to false if validFrom changes effectively.
+        if (newValidFrom !== oldValidFrom) {
+            coupon.isBroadcasted = false;
+        }
+
+        // If reactivating, maybe we want to send it?
+        if (newIsActive === true && oldIsActive === false && !coupon.isBroadcasted) {
+            // Will be picked up by scheduler
+        }
+
         const updatedCoupon = await coupon.save();
+
+        if (updatedCoupon.isActive) {
+            scheduleCouponBlast(updatedCoupon);
+        } else {
+            cancelCouponBlast(updatedCoupon.code);
+        }
+
+        res.json(updatedCoupon);
+
+
+
         res.json(updatedCoupon);
     } catch (error) {
         next(error);

@@ -12,7 +12,7 @@ const options = {
             },
             servers: [
                 {
-                    url: 'http://localhost:5000',
+                    url: 'https://food-delivery-backend-0aib.onrender.com',
                     description: 'Development server',
                 },
             ],

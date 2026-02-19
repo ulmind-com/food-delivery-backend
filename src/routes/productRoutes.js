@@ -153,6 +153,24 @@ router.get('/admin', protect, admin, getAdminProducts);
  *                 type: string
  *               price:
  *                 type: number
+ *               discountPercentage:
+ *                 type: number
+ *                 default: 0
+ *               discountExpiresAt:
+ *                 type: string
+ *                 format: date-time
+ *               hsnCode:
+ *                 type: string
+ *                 description: HSN Code for GST
+ *               cgst:
+ *                 type: number
+ *                 description: Central GST Percentage
+ *               sgst:
+ *                 type: number
+ *                 description: State GST Percentage
+ *               igst:
+ *                 type: number
+ *                 description: Integrated GST Percentage
  *     responses:
  *       200:
  *         description: Product updated successfully

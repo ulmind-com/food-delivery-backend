@@ -9,7 +9,8 @@ const {
     applyCouponToCart,
     removeCouponFromCart,
     getCartBill,
-    reorder
+    reorder,
+    getCartRecommendations
 } = require('../controllers/cartController');
 const { protect } = require('../middleware/authMiddleware');
 
@@ -216,5 +217,28 @@ router.route('/:itemId')
  *         description: Not authorized
  */
 router.route('/reorder').post(protect, reorder);
+
+/**
+ * @swagger
+ * /api/cart/recommendations:
+ *   get:
+ *     summary: Get product recommendations based on cart items
+ *     description: Returns up to 3 random products from the same categories as items currently in the cart.
+ *     tags: [Cart]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: List of recommended products
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: array
+ *               items:
+ *                 $ref: '#/components/schemas/Product'
+ *       401:
+ *         description: Not authorized
+ */
+router.get('/recommendations', protect, getCartRecommendations);
 
 module.exports = router;

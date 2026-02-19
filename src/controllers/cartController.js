@@ -3,18 +3,81 @@ const Product = require('../models/Product');
 const Coupon = require('../models/Coupon');
 const Order = require('../models/Order');
 
+// Helper to calculate cart totals with Tax
+const calculateCartTotals = async (cart) => {
+    let itemsTotal = 0;
+    let cgstTotal = 0;
+    let sgstTotal = 0;
+    let igstTotal = 0;
+
+    // We need strict product details for tax
+    // Assuming cart.items is populated with product
+    // If not fully populated with cgst/sgst, we might need to fetch.
+    // getCart populates 'name imageURL price'. We need to populate tax fields too.
+
+    // Iterate and calculate
+    const enrichedItems = [];
+
+    for (const item of cart.items) {
+        let product = item.product;
+        // If product is just ID, fetch it (should be populated mainly)
+        if (!product.cgst && product.toString().length === 24) {
+            product = await Product.findById(product);
+        }
+
+        const quantity = item.quantity;
+        const price = item.price; // Price at time of add (or current if updated)
+        const itemTotal = price * quantity;
+
+        itemsTotal += itemTotal;
+
+        if (product) {
+            const c = (itemTotal * (product.cgst || 0)) / 100;
+            const s = (itemTotal * (product.sgst || 0)) / 100;
+            const iVal = (itemTotal * (product.igst || 0)) / 100;
+
+            cgstTotal += c;
+            sgstTotal += s;
+            igstTotal += iVal;
+
+            // We can optionally add tax info to item result if needed by frontend
+        }
+    }
+
+    const totalTax = cgstTotal + sgstTotal + igstTotal;
+    // const finalTotal = itemsTotal + totalTax; // + Delivery - Discount (handled in bill API?)
+    // Cart API usually returns just the cart state. 
+    // The user wants "total should be with cgst...".
+    // So we should return these values.
+
+    return {
+        itemsTotal,
+        totalTax,
+        taxBreakdown: { cgstTotal, sgstTotal, igstTotal },
+        totalPrice: itemsTotal, // Keep existing field compatibility
+        finalTotal: itemsTotal + totalTax
+    };
+};
+
 // @desc    Get user's cart
 // @route   GET /api/cart
 // @access  Private
 const getCart = async (req, res, next) => {
     try {
-        let cart = await Cart.findOne({ user: req.user._id }).populate('items.product', 'name imageURL price');
+        let cart = await Cart.findOne({ user: req.user._id }).populate('items.product', 'name imageURL price cgst sgst igst hsnCode');
 
         if (!cart) {
             cart = await Cart.create({ user: req.user._id, items: [] });
+            return res.json({ ...cart.toObject(), totalTax: 0, taxBreakdown: {}, finalTotal: 0 });
         }
 
-        res.json(cart);
+        const totals = await calculateCartTotals(cart);
+
+        // Return cart + calculated totals
+        res.json({
+            ...cart.toObject(),
+            ...totals
+        });
     } catch (error) {
         next(error);
     }
@@ -94,8 +157,11 @@ const addToCart = async (req, res, next) => {
         }
 
         await cart.save();
-        cart = await Cart.findOne({ user: req.user._id }).populate('items.product', 'name imageURL');
-        res.json(cart);
+        cart = await Cart.findOne({ user: req.user._id }).populate('items.product', 'name imageURL price cgst sgst igst');
+
+        const totals = await calculateCartTotals(cart);
+        res.json({ ...cart.toObject(), ...totals });
+
     } catch (error) {
         next(error);
     }
@@ -140,8 +206,9 @@ const updateCartItem = async (req, res, next) => {
                 cart.items[itemIndex].quantity = quantity;
             }
             await cart.save();
-            const updatedCart = await Cart.findOne({ user: req.user._id }).populate('items.product', 'name imageURL');
-            res.json(updatedCart);
+            const updatedCart = await Cart.findOne({ user: req.user._id }).populate('items.product', 'name imageURL price cgst sgst igst');
+            const totals = await calculateCartTotals(updatedCart);
+            res.json({ ...updatedCart.toObject(), ...totals });
         } else {
             // Debugging Info in Error
             const availableIds = cart.items.map(i => `Item:${i._id} / Prod:${i.product}`);
@@ -175,8 +242,9 @@ const removeFromCart = async (req, res, next) => {
         if (itemIndex > -1) {
             cart.items.splice(itemIndex, 1);
             await cart.save();
-            const updatedCart = await Cart.findOne({ user: req.user._id }).populate('items.product', 'name imageURL');
-            res.json(updatedCart);
+            const updatedCart = await Cart.findOne({ user: req.user._id }).populate('items.product', 'name imageURL price cgst sgst igst');
+            const totals = await calculateCartTotals(updatedCart);
+            res.json({ ...updatedCart.toObject(), ...totals });
         } else {
             res.status(404);
             throw new Error('Item not found in cart');
@@ -197,7 +265,7 @@ const clearCart = async (req, res, next) => {
             cart.appliedCoupon = null; // Also clear coupon
             await cart.save();
         }
-        res.json({ message: 'Cart cleared' });
+        res.json({ message: 'Cart cleared', items: [], totalTax: 0, finalTotal: 0 });
     } catch (error) {
         next(error);
     }
@@ -270,21 +338,28 @@ const removeCouponFromCart = async (req, res, next) => {
 // @desc    Calculate cart bill with coupon
 // @route   GET /api/cart/bill
 // @access  Private
+// @desc    Calculate cart bill with coupon
+// @route   GET /api/cart/bill
+// @access  Private
 const getCartBill = async (req, res, next) => {
     try {
-        const cart = await Cart.findOne({ user: req.user._id }).populate('items.product', 'name price');
+        const cart = await Cart.findOne({ user: req.user._id }).populate('items.product', 'name price cgst sgst igst hsnCode');
 
         if (!cart) {
             return res.json({
                 itemsTotal: 0,
                 shipping: 0,
                 discount: 0,
+                totalTax: 0,
+                taxBreakdown: { cgstTotal: 0, sgstTotal: 0, igstTotal: 0 }, // Add Breakdown
                 finalTotal: 0,
                 coupon: null
             });
         }
 
-        let itemsTotal = cart.items.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+        // Use helper to get tax and item totals
+        const { itemsTotal, totalTax, taxBreakdown } = await calculateCartTotals(cart);
+
         let discount = 0;
         let couponDetails = null;
 
@@ -317,12 +392,14 @@ const getCartBill = async (req, res, next) => {
         }
 
         const shipping = 0; // Standard shipping or 0 until checkout
-        const finalTotal = itemsTotal + shipping - discount;
+        const finalTotal = itemsTotal + totalTax + shipping - discount;
 
         res.json({
             itemsTotal,
             shipping,
             discount,
+            totalTax,         // Add Tax
+            taxBreakdown,     // Add Breakdown
             finalTotal: finalTotal > 0 ? finalTotal : 0,
             appliedCoupon: couponDetails
         });
@@ -428,12 +505,95 @@ const reorder = async (req, res, next) => {
 
         console.log('[Reorder] Saving cart');
         await cart.save();
-        cart = await Cart.findOne({ user: req.user._id }).populate('items.product', 'name imageURL');
+        cart = await Cart.findOne({ user: req.user._id }).populate('items.product', 'name imageURL price cgst sgst igst hsnCode');
 
         console.log('[Reorder] Success');
-        res.json({ message: 'Cart updated from past order', cart });
+
+        // Calculate totals for response
+        const totals = await calculateCartTotals(cart);
+
+        res.json({ message: 'Cart updated from past order', cart: { ...cart.toObject(), ...totals } });
     } catch (error) {
         console.error('[Reorder] Error:', error);
+        next(error);
+    }
+};
+
+// @desc    Get recommendations based on cart categories
+// @route   GET /api/cart/recommendations
+// @access  Private
+const getCartRecommendations = async (req, res, next) => {
+    try {
+        const cart = await Cart.findOne({ user: req.user._id }).populate('items.product');
+
+        if (!cart || cart.items.length === 0) {
+            // If cart is empty, return empty keys or maybe popular items?
+            // For now, based on requirements, return empty
+            return res.json([]);
+        }
+
+        // 1. Get Categories from Cart Items
+        const categoryIds = new Set();
+        const cartProductIds = new Set();
+
+        cart.items.forEach(item => {
+            if (item.product) {
+                cartProductIds.add(item.product._id);
+                if (item.product.category) {
+                    categoryIds.add(item.product.category);
+                }
+            }
+        });
+
+        if (categoryIds.size === 0) {
+            return res.json([]);
+        }
+
+        // 2. Fetch 3 Random Products from these categories, excluding current cart items
+        const recommendations = await Product.aggregate([
+            {
+                $match: {
+                    category: { $in: Array.from(categoryIds) },
+                    _id: { $nin: Array.from(cartProductIds) },
+                    isAvailable: true
+                }
+            },
+            { $sample: { size: 3 } },
+            {
+                $lookup: {
+                    from: 'categories',
+                    localField: 'category',
+                    foreignField: '_id',
+                    as: 'category'
+                }
+            },
+            { $unwind: '$category' } // Flatten category array
+        ]);
+
+        // Enrich with discount info (Standard Logic)
+        const now = new Date();
+        const enrichedRecs = recommendations.map(product => {
+            // Check if discount is active
+            const isDiscountActive = product.discountPercentage > 0 && product.discountExpiresAt && new Date(product.discountExpiresAt) > now;
+
+            if (isDiscountActive) {
+                product.hasDiscount = true;
+                product.variants = product.variants.map(v => ({
+                    ...v,
+                    originalPrice: v.price,
+                    price: Math.round(v.price * (1 - product.discountPercentage / 100)),
+                    discountedPrice: Math.round(v.price * (1 - product.discountPercentage / 100))
+                }));
+            } else {
+                product.hasDiscount = false;
+                product.discountPercentage = 0;
+            }
+            return product;
+        });
+
+        res.json(enrichedRecs);
+
+    } catch (error) {
         next(error);
     }
 };
@@ -447,5 +607,6 @@ module.exports = {
     applyCouponToCart,
     removeCouponFromCart,
     getCartBill,
-    reorder
+    reorder,
+    getCartRecommendations
 };

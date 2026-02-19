@@ -26,8 +26,7 @@
             border-radius: 24px;
             overflow: hidden;
             box-shadow: 0 20px 50px rgba(0, 0, 0, 0.1);
-            margin: 20px auto;
-            /* Centered */
+            margin: 20px;
         }
 
         /* --- HEADER (Electric Blue to Purple Gradient) --- */
@@ -224,6 +223,93 @@
             border-top: 1px solid #f3f4f6;
             padding-top: 20px;
         }
+
+        /* --- MOBILE-OPTIMIZED SIDE-BY-SIDE TICKET --- */
+        @media (max-width: 480px) {
+            .email-wrapper {
+                margin: 10px;
+                border-radius: 16px;
+            }
+
+            .header {
+                padding: 30px 15px;
+            }
+
+            .header h1 {
+                font-size: 24px;
+            }
+
+            .content {
+                padding: 25px 15px;
+            }
+
+            /* Ticket Container Adjustments */
+            .ticket-wrapper {
+                display: flex !important;
+                /* Force side-by-side */
+                flex-direction: row !important;
+                max-width: 100%;
+                filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.1));
+            }
+
+            .ticket-left {
+                width: 60%;
+                /* Mobile pe left side thoda chhota */
+                padding: 15px 10px;
+                mask-image: radial-gradient(circle at 0 50%, transparent 8px, black 9px);
+                -webkit-mask-image: radial-gradient(circle at 0 50%, transparent 8px, black 9px);
+            }
+
+            .vertical-text {
+                font-size: 8px;
+                /* Bahut chhota font */
+                letter-spacing: 1px;
+                margin-right: 8px;
+                padding-left: 6px;
+                height: 60px;
+            }
+
+            .offer-content h2 {
+                font-size: 32px;
+                /* Price mobile ke hisaab se adjust */
+            }
+
+            .offer-tag {
+                font-size: 9px;
+                padding: 2px 5px;
+            }
+
+            .offer-sub {
+                font-size: 10px;
+            }
+
+            /* Right Side (Code Area) */
+            .ticket-right {
+                width: 40%;
+                padding: 10px;
+                mask-image: radial-gradient(circle at 100% 50%, transparent 8px, black 9px);
+                -webkit-mask-image: radial-gradient(circle at 100% 50%, transparent 12px, black 13px);
+            }
+
+            .code-box {
+                padding: 5px 8px;
+                border-radius: 6px;
+            }
+
+            .code {
+                font-size: 14px;
+                /* Code size adjusted to fit */
+            }
+
+            .expiry-text {
+                font-size: 8px;
+            }
+
+            .btn {
+                padding: 15px 30px;
+                font-size: 14px;
+            }
+        }
     </style>
 </head>
 
@@ -267,7 +353,7 @@
             <a href="#" class="btn">CLAIM MY FOOD &rarr;</a>
 
             <div class="footer">
-                &copy; 2026 FoodDelivery. Sent with ⚡ speed.
+                &copy; {{year}} FoodDelivery. Sent with ⚡ speed.
             </div>
         </div>
     </div>
