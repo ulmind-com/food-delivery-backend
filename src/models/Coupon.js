@@ -58,6 +58,10 @@ const couponSchema = new mongoose.Schema(
             type: Boolean,
             default: true,
         },
+        isBroadcasted: {
+            type: Boolean,
+            default: false,
+        },
     },
     {
         timestamps: true,

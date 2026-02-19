@@ -35,9 +35,25 @@ const productSchema = new mongoose.Schema(
                 price: { type: Number, required: true },
             },
         ],
-        isVeg: {
+        isVegetarian: {
             type: Boolean,
             default: true,
+        },
+        hsnCode: {
+            type: String,
+            default: '',
+        },
+        cgst: {
+            type: Number,
+            default: 0, // Percentage
+        },
+        sgst: {
+            type: Number,
+            default: 0, // Percentage
+        },
+        igst: {
+            type: Number,
+            default: 0, // Percentage
         },
         // Discount System
         discountPercentage: {
@@ -50,6 +66,10 @@ const productSchema = new mongoose.Schema(
             type: Date,
             default: null
         }, // If null or past date, discount is invalid
+        isAvailable: {
+            type: Boolean,
+            default: true,
+        },
     },
     {
         timestamps: true,

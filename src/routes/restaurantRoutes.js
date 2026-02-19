@@ -38,6 +38,8 @@ const { protect, admin } = require('../middleware/authMiddleware');
  *                   type: string
  *                 deliveryRadius:
  *                   type: number
+ *                 logo:
+ *                   type: string
  *                 location:
  *                   type: object
  *                   properties:
@@ -64,6 +66,12 @@ const { protect, admin } = require('../middleware/authMiddleware');
  *                 type: string
  *               deliveryRadius:
  *                 type: number
+ *               logo:
+ *                 type: string
+ *               gstIn:
+ *                 type: string
+ *               fssaiLicense:
+ *                 type: string
  *               location:
  *                 type: object
  *                 properties:

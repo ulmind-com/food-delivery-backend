@@ -3,6 +3,7 @@ const hbs = require('handlebars');
 const fs = require('fs-extra');
 const path = require('path');
 const puppeteer = require('puppeteer');
+const Restaurant = require('../models/Restaurant');
 
 const compileTemplate = async (templateName, data) => {
   const filePath = path.join(__dirname, 'emailTemplates', `${templateName}.hbs`);
@@ -57,11 +58,13 @@ const sendWelcomeEmail = async (user) => {
 };
 
 const sendCouponBroadcast = async (user, coupon) => {
+  const restaurant = await Restaurant.findOne();
+
   const formattedDate = new Date(coupon.validFrom).toLocaleDateString('en-IN', {
-    day: 'numeric', month: 'long', year: 'numeric'
+    day: 'numeric', month: 'short'
   });
   const formattedExpiry = new Date(coupon.validUntil).toLocaleDateString('en-IN', {
-    day: 'numeric', month: 'long', year: 'numeric'
+    day: 'numeric', month: 'short', year: 'numeric'
   });
 
   const discountSymbol = coupon.discountType === 'FLAT' ? '₹' : '%';
@@ -75,46 +78,104 @@ const sendCouponBroadcast = async (user, coupon) => {
     couponCode: coupon.code,
     discountAmount: coupon.discountAmount,
     discountSymbol,
-    discountText, // New field
+    discountText,
     discountType: coupon.discountType === 'FLAT' ? 'Flat Discount' : 'Discount',
     minOrderValue: coupon.minOrderValue,
     validUntil: formattedExpiry,
     code: coupon.code,
-    colorClass
+    colorClass,
+    logo: restaurant ? restaurant.logo : 'https://placehold.co/100x100?text=Logo', // Fallback
+    restaurantName: restaurant ? restaurant.name : 'Food Delivery'
   });
 };
 
 const sendOrderStatusEmail = async (order, user) => {
   const currentStatus = order.orderStatus;
-  const steps = {
-    PLACED: 1,
-    ACCEPTED: 2,
-    OUT_FOR_DELIVERY: 3,
-    DELIVERED: 4
-  };
 
-  // Status Logic for Stepper
-  // If currentStatus is ACCEPTED, step 1 & 2 are active/completed.
-  // We can use helper to set classes.
-  const currentStep = steps[currentStatus] || 0;
+  // SKIP emails for these statuses as per user request
+  if (['PREPARING', 'OUT_FOR_DELIVERY'].includes(currentStatus)) {
+    console.log(`[Email] Skipping email for status: ${currentStatus}`);
+    return;
+  }
 
-  const getStepClass = (stepNum) => {
-    if (stepNum < currentStep) return 'completed';
-    if (stepNum === currentStep) return 'active';
-    return '';
-  };
+  const restaurant = await Restaurant.findOne();
 
-  await sendEmail(user.email, `Order Status: ${currentStatus}`, 'status', {
-    orderId: order._id,
+  // Format Date
+  const orderDate = new Date(order.createdAt).toLocaleDateString('en-IN', {
+    weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
+    hour: '2-digit', minute: '2-digit'
+  });
+
+  // Prepare Items with Images
+  const orderItems = order.items.map(item => ({
+    name: item.product ? item.product.name : 'Item',
+    image: item.product ? item.product.imageURL : null, // Add Image
+    quantity: item.quantity,
+    price: item.price.toFixed(2),
+    total: (item.price * item.quantity).toFixed(2),
+    variant: item.variant
+  }));
+
+  // Template Selection
+  let templateName = 'status'; // Fallback
+  let subject = `Order Status: ${currentStatus}`;
+
+  if (currentStatus === 'PLACED') {
+    templateName = 'order_placed';
+    subject = `Order Placed Successfully! 🥘`;
+  } else if (currentStatus === 'ACCEPTED') {
+    templateName = 'order_accepted';
+    subject = `Restaurant Accepted Your Order! 👨‍🍳`;
+  } else if (currentStatus === 'DELIVERED') {
+    // Handled by sendOrderDeliveredWithInvoice, but just in case
+    return;
+  }
+
+  await sendEmail(user.email, subject, templateName, {
+    orderId: order.customId || order._id,
+    customerName: user.name,
+    orderDate,
     currentStatus,
-    step1State: getStepClass(1),
-    step2State: getStepClass(2),
-    step3State: getStepClass(3),
-    step4State: getStepClass(4),
+    items: orderItems,
+
+    // Billing
+    subtotal: order.totalAmount.toFixed(2),
+    tax: order.taxAmount.toFixed(2),
+    deliveryFee: (order.deliveryFee || 0).toFixed(2),
+    discount: (order.discountApplied || 0).toFixed(2),
+    total: order.finalAmount.toFixed(2),
+
+    // Address
+    deliveryAddress: typeof order.deliveryAddress === 'object' ?
+      `${order.deliveryAddress.addressLine1}, ${order.deliveryAddress.city || ''}` : order.deliveryAddress,
+
+    // Restaurant Info
+    restaurantName: restaurant ? restaurant.name : 'Cloud Kitchen Haldia',
+    restaurantAddress: restaurant ? restaurant.address : 'Haldia, West Bengal',
+    logo: restaurant ? restaurant.logo : null
   });
 };
 
+
+
+const numberToWords = (num) => {
+  const a = ['', 'One ', 'Two ', 'Three ', 'Four ', 'Five ', 'Six ', 'Seven ', 'Eight ', 'Nine ', 'Ten ', 'Eleven ', 'Twelve ', 'Thirteen ', 'Fourteen ', 'Fifteen ', 'Sixteen ', 'Seventeen ', 'Eighteen ', 'Nineteen '];
+  const b = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+
+  if ((num = num.toString()).length > 9) return 'overflow';
+  const n = ('000000000' + num).substr(-9).match(/^(\d{2})(\d{2})(\d{2})(\d{1})(\d{2})$/);
+  if (!n) return;
+  let str = '';
+  str += (n[1] != 0) ? (a[Number(n[1])] || b[n[1][0]] + ' ' + a[n[1][1]]) + 'Crore ' : '';
+  str += (n[2] != 0) ? (a[Number(n[2])] || b[n[2][0]] + ' ' + a[n[2][1]]) + 'Lakh ' : '';
+  str += (n[3] != 0) ? (a[Number(n[3])] || b[n[3][0]] + ' ' + a[n[3][1]]) + 'Thousand ' : '';
+  str += (n[4] != 0) ? (a[Number(n[4])] || b[n[4][0]] + ' ' + a[n[4][1]]) + 'Hundred ' : '';
+  str += (n[5] != 0) ? ((str != '') ? 'and ' : '') + (a[Number(n[5])] || b[n[5][0]] + ' ' + a[n[5][1]]) : '';
+  return str.trim();
+};
+
 const generateOrderInvoicePDF = async (order, user) => {
+  const restaurant = await Restaurant.findOne();
   const date = new Date().toLocaleDateString('en-IN');
   const invoiceData = {
     orderId: order.customId || order._id,
@@ -123,17 +184,35 @@ const generateOrderInvoicePDF = async (order, user) => {
     customerEmail: user.email,
     customerMobile: user.mobile,
     customerAddress: typeof order.deliveryAddress === 'object' ? order.deliveryAddress : { addressLine1: order.deliveryAddress },
-    items: order.items.map(item => ({
+    items: order.items.map((item, index) => ({
+      srNo: index + 1,
       name: item.product ? item.product.name : 'Item',
       variant: item.variant,
       quantity: item.quantity,
-      price: item.price,
-      total: item.price * item.quantity
+      price: item.price.toFixed(2),
+      amount: (item.price * item.quantity).toFixed(2),
+      discount: '0.00', // Item level discount not tracked explicitly yet, simplified
+      netValue: (item.price * item.quantity).toFixed(2)
     })),
-    totalAmount: order.totalAmount,
-    discountApplied: order.discountApplied,
-    finalAmount: order.finalAmount,
-    paymentStatus: order.paymentStatus
+    totalAmount: order.totalAmount.toFixed(2),
+    discountApplied: order.discountApplied.toFixed(2),
+    finalAmount: order.finalAmount.toFixed(2),
+    finalAmountWords: numberToWords(Math.round(order.finalAmount)) + ' Rupees Only',
+    paymentStatus: order.paymentStatus,
+    // Restaurant Details
+    // Restaurant Details
+    restaurantName: restaurant ? restaurant.name : 'Cloud Kitchen Haldia',
+    restaurantAddress: restaurant ? restaurant.address : 'Gandhi Nagar Colony, Haldia',
+    restaurantGST: restaurant ? restaurant.gstIn : '-',
+    restaurantFSSAI: restaurant ? restaurant.fssaiLicense : '-',
+    logo: restaurant ? restaurant.logo : null, // Pass logo for watermark
+    invoiceNo: `INV-${Date.now().toString().slice(-6)}`,
+
+    // Tax Details from Order
+    cgst: (order.cgstTotal || 0).toFixed(2),
+    sgst: (order.sgstTotal || 0).toFixed(2),
+    igst: (order.igstTotal || 0).toFixed(2), // Added IGST support
+    totalTax: (order.taxAmount || 0).toFixed(2)
   };
 
   const invoiceHtml = await compileTemplate('invoice', invoiceData);
@@ -146,22 +225,44 @@ const sendOrderDeliveredWithInvoice = async (order, user, existingPdfBuffer = nu
     pdfBuffer = await generateOrderInvoicePDF(order, user);
   }
 
-  const currentStatus = 'DELIVERED';
-  const steps = { PLACED: 1, ACCEPTED: 2, OUT_FOR_DELIVERY: 3, DELIVERED: 4 };
-  const currentStep = 4;
-  const getStepClass = (stepNum) => {
-    if (stepNum < currentStep) return 'completed';
-    if (stepNum === currentStep) return 'active';
-    return '';
-  };
+  const restaurant = await Restaurant.findOne();
 
-  await sendEmail(user.email, `Order Delivered & Invoice`, 'status', {
-    orderId: order._id,
-    currentStatus,
-    step1State: getStepClass(1),
-    step2State: getStepClass(2),
-    step3State: getStepClass(3),
-    step4State: getStepClass(4),
+  // Format Date
+  const orderDate = new Date(order.createdAt).toLocaleDateString('en-IN', {
+    weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
+    hour: '2-digit', minute: '2-digit'
+  });
+
+  // Prepare Items for Email
+  const orderItems = order.items.map(item => ({
+    name: item.product ? item.product.name : 'Item',
+    image: item.product ? item.product.imageURL : null, // Add Image
+    quantity: item.quantity,
+    price: item.price.toFixed(2),
+    total: (item.price * item.quantity).toFixed(2)
+  }));
+
+  await sendEmail(user.email, `Your order has been delivered! 🍲`, 'order_delivered', {
+    orderId: order.customId || order._id,
+    customerName: user.name,
+    orderDate,
+    items: orderItems,
+
+    // Billing
+    subtotal: order.totalAmount.toFixed(2),
+    tax: order.taxAmount.toFixed(2),
+    deliveryFee: (order.deliveryFee || 0).toFixed(2), // Assuming deliveryFee exists on order or is calculated
+    discount: (order.discountApplied || 0).toFixed(2),
+    total: order.finalAmount.toFixed(2),
+
+    // Address
+    deliveryAddress: typeof order.deliveryAddress === 'object' ?
+      `${order.deliveryAddress.addressLine1}, ${order.deliveryAddress.city || ''}` : order.deliveryAddress,
+
+    // Restaurant Info for Header
+    restaurantName: restaurant ? restaurant.name : 'Cloud Kitchen Haldia',
+    restaurantAddress: restaurant ? restaurant.address : 'Haldia, West Bengal',
+    logo: restaurant ? restaurant.logo : null
   }, [
     {
       filename: `Invoice-${order.customId || order._id}.pdf`,

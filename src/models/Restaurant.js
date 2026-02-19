@@ -21,6 +21,18 @@ const restaurantSchema = new mongoose.Schema(
             type: Number,
             default: 10, // km
         },
+        gstIn: {
+            type: String,
+            default: null,
+        },
+        fssaiLicense: {
+            type: String,
+            default: null,
+        },
+        logo: {
+            type: String,
+            default: null, // URL to logo
+        },
     },
     {
         timestamps: true,
