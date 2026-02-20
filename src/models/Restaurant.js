@@ -33,6 +33,10 @@ const restaurantSchema = new mongoose.Schema(
             type: String,
             default: null, // URL to logo
         },
+        mobile: {
+            type: String,
+            default: null, // Contact number for the restaurant
+        },
     },
     {
         timestamps: true,

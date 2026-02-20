@@ -41,7 +41,7 @@ A production-ready RESTful API for a food delivery application built with Node.j
     ```
 
 ## API Documentation
-Visit `https://food-delivery-backend-0aib.onrender.com/api-docs` for the interactive Swagger documentation.
+Visit `http://localhost:5000/api-docs` for the interactive Swagger documentation.
 
 ## Environment Variables
 -   `PORT`: Server port

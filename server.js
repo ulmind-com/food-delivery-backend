@@ -37,9 +37,22 @@ app.set('io', io);
 io.on('connection', (socket) => {
     console.log('New client connected: ' + socket.id);
 
+    // ── Order Tracking ─────────────────────────────────────────────────────
     socket.on('joinOrder', (orderId) => {
         socket.join(`order_${orderId}`);
         console.log(`Socket ${socket.id} joined room order_${orderId}`);
+    });
+
+    // ── Chat: User joins their own chat room ────────────────────────────────
+    socket.on('joinChat', (chatId) => {
+        socket.join(`chat_${chatId}`);
+        console.log(`Socket ${socket.id} joined chat room chat_${chatId}`);
+    });
+
+    // ── Chat: Admin joins global admin room to receive all user messages ────
+    socket.on('joinAdminChat', () => {
+        socket.join('admin_chat');
+        console.log(`Admin socket ${socket.id} joined admin_chat room`);
     });
 
     socket.on('disconnect', () => {
