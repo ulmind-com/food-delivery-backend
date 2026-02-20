@@ -61,6 +61,7 @@ const userRoutes = require('./routes/userRoutes');
 const uploadRoutes = require('./routes/uploadRoutes');
 const reviewRoutes = require('./routes/reviewRoutes');
 const restaurantRoutes = require('./routes/restaurantRoutes');
+const chatRoutes = require('./routes/chatRoutes');
 const { notFound, errorHandler } = require('./middleware/errorMiddleware');
 
 app.use('/api/auth', authRoutes);
@@ -77,6 +78,7 @@ app.use('/api/admin', adminRoutes);
 // app.use('/api/payment', paymentRoutes); // Deprecated: Integrated into orderRoutes
 app.use('/api/upload', uploadRoutes);
 app.use('/api/reviews', reviewRoutes);
+app.use('/api/chat', chatRoutes);
 
 app.get('/', (req, res) => {
     res.send('API is running...');

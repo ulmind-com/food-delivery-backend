@@ -41,7 +41,7 @@ const {
  *
  *       ### Connection
  *       ```js
- *       const socket = io('https://food-delivery-backend-0aib.onrender.com');
+ *       const socket = io('http://localhost:5000');
  *       ```
  *
  *       ### Subscribe to an Order Room

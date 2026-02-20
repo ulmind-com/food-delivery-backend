@@ -40,6 +40,9 @@ const { protect, admin } = require('../middleware/authMiddleware');
  *                   type: number
  *                 logo:
  *                   type: string
+ *                 mobile:
+ *                   type: string
+ *                   description: Restaurant contact number
  *                 location:
  *                   type: object
  *                   properties:
@@ -68,6 +71,9 @@ const { protect, admin } = require('../middleware/authMiddleware');
  *                 type: number
  *               logo:
  *                 type: string
+ *               mobile:
+ *                 type: string
+ *                 description: Restaurant contact mobile number
  *               gstIn:
  *                 type: string
  *               fssaiLicense:

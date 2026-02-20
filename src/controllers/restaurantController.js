@@ -26,7 +26,7 @@ const getRestaurant = async (req, res, next) => {
 // @access  Private/Admin
 const updateRestaurant = async (req, res, next) => {
     try {
-        const { isOpen, name, address, location, deliveryRadius, gstIn, fssaiLicense, logo } = req.body;
+        const { isOpen, name, address, location, deliveryRadius, gstIn, fssaiLicense, logo, mobile } = req.body;
         const restaurant = await getRestaurantInstance();
 
         restaurant.isOpen = isOpen !== undefined ? isOpen : restaurant.isOpen;
@@ -37,6 +37,7 @@ const updateRestaurant = async (req, res, next) => {
         restaurant.gstIn = gstIn || restaurant.gstIn; // Update GST
         restaurant.fssaiLicense = fssaiLicense || restaurant.fssaiLicense; // Update FSSAI
         restaurant.logo = logo || restaurant.logo; // Update Logo
+        restaurant.mobile = mobile || restaurant.mobile; // Update Mobile
 
         const updatedRestaurant = await restaurant.save();
         res.json(updatedRestaurant);
