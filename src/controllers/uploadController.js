@@ -20,6 +20,21 @@ const storage = new CloudinaryStorage({
 
 const upload = multer({ storage: storage });
 
+// ── Video Storage (Cloudinary) ─────────────────────────────────────────────
+const videoStorage = new CloudinaryStorage({
+    cloudinary: cloudinary,
+    params: {
+        folder: 'food-delivery-videos',
+        resource_type: 'video',
+        allowed_formats: ['mp4', 'webm', 'mov'],
+    },
+});
+
+const uploadVideoMulter = multer({
+    storage: videoStorage,
+    limits: { fileSize: 50 * 1024 * 1024 }, // 50 MB max
+});
+
 // @desc    Upload Image
 // @route   POST /api/upload
 // @access  Private/Admin
@@ -35,4 +50,19 @@ const uploadImage = (req, res) => {
     }
 };
 
-module.exports = { upload, uploadImage };
+// @desc    Upload Video to Cloudinary
+// @route   POST /api/upload/video
+// @access  Private/Admin
+const uploadVideo = (req, res) => {
+    if (req.file) {
+        res.json({
+            url: req.file.path,
+            message: 'Video uploaded successfully',
+        });
+    } else {
+        res.status(400);
+        throw new Error('Video upload failed. Make sure to send field name: video');
+    }
+};
+
+module.exports = { upload, uploadImage, uploadVideoMulter, uploadVideo };
