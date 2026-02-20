@@ -37,6 +37,16 @@ const restaurantSchema = new mongoose.Schema(
             type: String,
             default: null, // Contact number for the restaurant
         },
+        heroVideos: {
+            type: [String],
+            default: [],
+            validate: {
+                validator: function (arr) {
+                    return arr.length <= 3;
+                },
+                message: 'Maximum 3 hero videos allowed',
+            },
+        },
     },
     {
         timestamps: true,

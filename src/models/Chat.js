@@ -10,7 +10,11 @@ const messageSchema = new mongoose.Schema(
         },
         text: {
             type: String,
-            required: true,
+            default: '',
+        },
+        images: {
+            type: [String],
+            default: [],
         },
         isRead: {
             type: Boolean,
@@ -27,7 +31,6 @@ const chatSchema = new mongoose.Schema(
             type: mongoose.Schema.Types.ObjectId,
             ref: 'User',
             required: true,
-            unique: true, // One active chat thread per user
         },
         userName: {
             type: String, // Denormalised for quick display in admin panel

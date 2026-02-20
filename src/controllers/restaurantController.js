@@ -74,4 +74,63 @@ const setRestaurantLocation = async (req, res, next) => {
     }
 };
 
-module.exports = { getRestaurant, updateRestaurant, setRestaurantLocation };
+// @desc    Get hero videos
+// @route   GET /api/restaurant/videos
+// @access  Public
+const getHeroVideos = async (req, res, next) => {
+    try {
+        const restaurant = await getRestaurantInstance();
+        res.json({ videos: restaurant.heroVideos || [] });
+    } catch (error) {
+        next(error);
+    }
+};
+
+// @desc    Add a hero video URL (max 3)
+// @route   POST /api/restaurant/videos
+// @access  Private/Admin
+const addHeroVideo = async (req, res, next) => {
+    try {
+        const { url } = req.body;
+        if (!url || !url.trim()) {
+            res.status(400);
+            throw new Error('Video URL is required');
+        }
+
+        const restaurant = await getRestaurantInstance();
+
+        if (restaurant.heroVideos.length >= 3) {
+            res.status(400);
+            throw new Error('Maximum 3 hero videos allowed. Delete one before adding a new one.');
+        }
+
+        restaurant.heroVideos.push(url.trim());
+        const updated = await restaurant.save();
+        res.status(201).json({ videos: updated.heroVideos });
+    } catch (error) {
+        next(error);
+    }
+};
+
+// @desc    Delete a hero video by index
+// @route   DELETE /api/restaurant/videos/:index
+// @access  Private/Admin
+const deleteHeroVideo = async (req, res, next) => {
+    try {
+        const index = parseInt(req.params.index);
+        const restaurant = await getRestaurantInstance();
+
+        if (isNaN(index) || index < 0 || index >= restaurant.heroVideos.length) {
+            res.status(400);
+            throw new Error(`Invalid index. Valid range: 0 to ${restaurant.heroVideos.length - 1}`);
+        }
+
+        restaurant.heroVideos.splice(index, 1);
+        const updated = await restaurant.save();
+        res.json({ message: 'Video deleted successfully', videos: updated.heroVideos });
+    } catch (error) {
+        next(error);
+    }
+};
+
+module.exports = { getRestaurant, updateRestaurant, setRestaurantLocation, getHeroVideos, addHeroVideo, deleteHeroVideo };

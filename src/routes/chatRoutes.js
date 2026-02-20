@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const {
     getMyChat,
+    createNewChat,
     sendMessageAsUser,
     getAllChats,
     getChatById,
@@ -97,6 +98,21 @@ const { protect, admin } = require('../middleware/authMiddleware');
  *         description: Not authorized
  */
 router.get('/', protect, getMyChat);
+
+/**
+ * @swagger
+ * /api/chat/create:
+ *   post:
+ *     summary: Force create a new chat session
+ *     tags: [Chat]
+ *     security:
+ *       - bearerAuth: []
+ *     description: Creates a fresh chat session, ignoring any currently open or closed sessions.
+ *     responses:
+ *       201:
+ *         description: Chat session created
+ */
+router.post('/create', protect, createNewChat);
 
 /**
  * @swagger

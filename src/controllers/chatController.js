@@ -7,7 +7,7 @@ const User = require('../models/User');
 
 // Find or create a chat session for a user
 const getOrCreateChat = async (userId, userName) => {
-    let chat = await Chat.findOne({ user: userId });
+    let chat = await Chat.findOne({ user: userId }).sort({ createdAt: -1 });
     if (!chat) {
         chat = await Chat.create({ user: userId, userName });
     }
@@ -36,15 +36,27 @@ const getMyChat = async (req, res, next) => {
     }
 };
 
+// @desc    Force create a new chat session for user
+// @route   POST /api/chat/create
+// @access  Private (User)
+const createNewChat = async (req, res, next) => {
+    try {
+        const chat = await Chat.create({ user: req.user._id, userName: req.user.name });
+        res.status(201).json(chat);
+    } catch (error) {
+        next(error);
+    }
+};
+
 // @desc    Send a message as a user
 // @route   POST /api/chat/message
 // @access  Private (User)
 const sendMessageAsUser = async (req, res, next) => {
     try {
-        const { text } = req.body;
-        if (!text || !text.trim()) {
+        const { text, images } = req.body;
+        if ((!text || !text.trim()) && (!images || images.length === 0)) {
             res.status(400);
-            throw new Error('Message text is required');
+            throw new Error('Message text or image is required');
         }
 
         const chat = await getOrCreateChat(req.user._id, req.user.name);
@@ -56,11 +68,12 @@ const sendMessageAsUser = async (req, res, next) => {
 
         const newMessage = {
             sender: 'user',
-            text: text.trim(),
+            text: text ? text.trim() : '',
+            images: images || [],
         };
 
         chat.messages.push(newMessage);
-        chat.lastMessage = text.trim();
+        chat.lastMessage = text && text.trim() ? text.trim() : 'Sent an image';
         chat.lastMessageAt = new Date();
         chat.unreadByAdmin += 1;
 
@@ -98,6 +111,7 @@ const sendMessageAsUser = async (req, res, next) => {
 const getAllChats = async (req, res, next) => {
     try {
         const chats = await Chat.find({})
+            .populate('user', 'name email mobile profileImage')
             .select('user userName lastMessage lastMessageAt isOpen unreadByAdmin createdAt')
             .sort({ lastMessageAt: -1 });
         res.json(chats);
@@ -111,7 +125,7 @@ const getAllChats = async (req, res, next) => {
 // @access  Private (Admin)
 const getChatById = async (req, res, next) => {
     try {
-        const chat = await Chat.findById(req.params.chatId).populate('user', 'name email mobile');
+        const chat = await Chat.findById(req.params.chatId).populate('user', 'name email mobile profileImage');
         if (!chat) {
             res.status(404);
             throw new Error('Chat not found');
@@ -141,10 +155,10 @@ const getChatById = async (req, res, next) => {
 // @access  Private (Admin)
 const sendMessageAsAdmin = async (req, res, next) => {
     try {
-        const { text } = req.body;
-        if (!text || !text.trim()) {
+        const { text, images } = req.body;
+        if ((!text || !text.trim()) && (!images || images.length === 0)) {
             res.status(400);
-            throw new Error('Message text is required');
+            throw new Error('Message text or image is required');
         }
 
         const chat = await Chat.findById(req.params.chatId);
@@ -155,11 +169,12 @@ const sendMessageAsAdmin = async (req, res, next) => {
 
         const newMessage = {
             sender: 'admin',
-            text: text.trim(),
+            text: text ? text.trim() : '',
+            images: images || [],
         };
 
         chat.messages.push(newMessage);
-        chat.lastMessage = text.trim();
+        chat.lastMessage = text && text.trim() ? text.trim() : 'Sent an image';
         chat.lastMessageAt = new Date();
         chat.unreadByUser += 1;
 
@@ -250,6 +265,7 @@ const deleteChat = async (req, res, next) => {
 
 module.exports = {
     getMyChat,
+    createNewChat,
     sendMessageAsUser,
     getAllChats,
     getChatById,
