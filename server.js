@@ -11,8 +11,9 @@ const { Server } = require('socket.io');
 if (process.env.NODE_ENV !== 'test') {
     connectDB().then(() => {
         // Initialize Scheduler
-        const { rescheduleCouponBlasts } = require('./src/utils/schedulerUtils');
+        const { rescheduleCouponBlasts, initRestaurantCron } = require('./src/utils/schedulerUtils');
         rescheduleCouponBlasts();
+        initRestaurantCron();
 
         // Initialize WhatsApp Service
         const whatsappService = require('./src/services/whatsappService');

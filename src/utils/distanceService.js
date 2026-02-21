@@ -2,7 +2,7 @@ const geolib = require('geolib');
 const Restaurant = require('../models/Restaurant');
 
 /**
- * Calculate distance in km between two lat/lng points.
+ * Calculate distance in km between two lat/lng points (Fallback straight line).
  */
 const getDistanceKm = (lat1, lng1, lat2, lng2) => {
     const distanceInMeters = geolib.getDistance(
@@ -11,6 +11,25 @@ const getDistanceKm = (lat1, lng1, lat2, lng2) => {
     );
     return distanceInMeters / 1000;
 };
+
+/**
+ * Fetch exact road distance using OSRM API (matches Frontend UI accurately)
+ */
+async function getDrivingDistanceInKm(lat1, lng1, lat2, lng2) {
+    try {
+        const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${lng1},${lat1};${lng2},${lat2}?overview=false`;
+        const response = await fetch(osrmUrl);
+        if (!response.ok) throw new Error(`OSRM API error: ${response.status}`);
+
+        const data = await response.json();
+        if (data.routes && data.routes.length > 0) {
+            return data.routes[0].distance / 1000;
+        }
+    } catch (error) {
+        console.error("OSRM Route API failed, falling back to straight-line distance:", error.message);
+    }
+    return getDistanceKm(lat1, lng1, lat2, lng2);
+}
 
 /**
  * Calculate delivery fee based on user coords.
@@ -35,7 +54,7 @@ const calculateDeliveryFee = async (userLat, userLng) => {
         throw new Error('Restaurant location not configured');
     }
 
-    const distanceInKm = getDistanceKm(restaurantLat, restaurantLng, userLat, userLng);
+    const distanceInKm = await getDrivingDistanceInKm(restaurantLat, restaurantLng, userLat, userLng);
     const deliveryRadius = (restaurant && restaurant.deliveryRadius) || 10;
 
     let deliveryCharge = 0;
@@ -76,8 +95,8 @@ const getOrderDistance = async (userLat, userLng) => {
 
     if (!restaurantLat || !restaurantLng) return null;
 
-    const distanceInKm = getDistanceKm(restaurantLat, restaurantLng, userLat, userLng);
+    const distanceInKm = await getDrivingDistanceInKm(restaurantLat, restaurantLng, userLat, userLng);
     return `${distanceInKm.toFixed(2)} km`;
 };
 
-module.exports = { calculateDeliveryFee, getOrderDistance, getDistanceKm };
+module.exports = { calculateDeliveryFee, getOrderDistance, getDistanceKm, getDrivingDistanceInKm };

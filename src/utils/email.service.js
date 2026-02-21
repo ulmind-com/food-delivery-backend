@@ -196,6 +196,7 @@ const generateOrderInvoicePDF = async (order, user) => {
     })),
     totalAmount: order.totalAmount.toFixed(2),
     discountApplied: order.discountApplied.toFixed(2),
+    deliveryFee: (order.deliveryFee || 0).toFixed(2),
     finalAmount: order.finalAmount.toFixed(2),
     finalAmountWords: numberToWords(Math.round(order.finalAmount)) + ' Rupees Only',
     paymentStatus: order.paymentStatus,

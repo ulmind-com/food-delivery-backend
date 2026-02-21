@@ -6,6 +6,26 @@ const restaurantSchema = new mongoose.Schema(
             type: Boolean,
             default: true,
         },
+        openingTime: {
+            type: String,
+            default: "10:00", // HH:mm format
+        },
+        closingTime: {
+            type: String,
+            default: "22:00",
+        },
+        isCodEnabled: {
+            type: Boolean,
+            default: true,
+        },
+        codStartTime: {
+            type: String,
+            default: "00:00", // Start of offline window
+        },
+        codEndTime: {
+            type: String,
+            default: "00:00", // End of offline window
+        },
         name: {
             type: String,
             default: 'My Restaurant',
@@ -20,6 +40,14 @@ const restaurantSchema = new mongoose.Schema(
         deliveryRadius: {
             type: Number,
             default: 10, // km
+        },
+        freeDeliveryRadius: {
+            type: Number,
+            default: 2, // km
+        },
+        chargePerKm: {
+            type: Number,
+            default: 10, // ₹
         },
         gstIn: {
             type: String,

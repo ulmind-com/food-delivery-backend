@@ -2,6 +2,45 @@ const Cart = require('../models/Cart');
 const Product = require('../models/Product');
 const Coupon = require('../models/Coupon');
 const Order = require('../models/Order');
+const Restaurant = require('../models/Restaurant');
+
+// Helper: Haversine distance formula (fallback)
+function getStraightLineDistance(lat1, lon1, lat2, lon2) {
+    const R = 6371; // Radius of the Earth in km
+    const dLat = (lat2 - lat1) * (Math.PI / 180);
+    const dLon = (lon2 - lon1) * (Math.PI / 180);
+    const a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(lat1 * (Math.PI / 180)) * Math.cos(lat2 * (Math.PI / 180)) *
+        Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    return R * c; // Distance in km
+}
+
+// Fetch exact road distance using OSRM API (matches Frontend UI accurately)
+async function getDrivingDistanceInKm(lat1, lon1, lat2, lon2) {
+    try {
+        // Construct API URL. Note: OSRM uses lon,lat coordinates instead of lat,lon.
+        const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${lon1},${lat1};${lon2},${lat2}?overview=false`;
+
+        // Use native fetch to get routing
+        const response = await fetch(osrmUrl);
+        if (!response.ok) {
+            throw new Error(`OSRM API error: ${response.status}`);
+        }
+
+        const data = await response.json();
+        if (data.routes && data.routes.length > 0) {
+            // Distance is in meters, return in km
+            return data.routes[0].distance / 1000;
+        }
+    } catch (error) {
+        console.error("OSRM Route API failed, falling back to straight-line distance:", error.message);
+    }
+
+    // Fallback if API fails or no routes
+    return getStraightLineDistance(lat1, lon1, lat2, lon2);
+}
 
 // Helper to calculate cart totals with Tax
 const calculateCartTotals = async (cart) => {
@@ -343,6 +382,7 @@ const removeCouponFromCart = async (req, res, next) => {
 // @access  Private
 const getCartBill = async (req, res, next) => {
     try {
+        const { lat, lng } = req.query;
         const cart = await Cart.findOne({ user: req.user._id }).populate('items.product', 'name price cgst sgst igst hsnCode');
 
         if (!cart) {
@@ -391,7 +431,38 @@ const getCartBill = async (req, res, next) => {
             }
         }
 
-        const shipping = 0; // Standard shipping or 0 until checkout
+        let shipping = 0;
+
+        // Calculate Delivery Fee if coordinates are provided
+        if (lat && lng) {
+            const userLat = parseFloat(lat);
+            const userLng = parseFloat(lng);
+
+            if (!isNaN(userLat) && !isNaN(userLng)) {
+                let restaurant = await Restaurant.findOne();
+                if (restaurant && restaurant.location?.lat && restaurant.location?.lng) {
+                    let distanceKm = await getDrivingDistanceInKm(
+                        restaurant.location.lat,
+                        restaurant.location.lng,
+                        userLat,
+                        userLng
+                    );
+
+                    // Round distance to exactly 1 decimal place (e.g. 7.84 -> 7.8) to match human expectations
+                    distanceKm = Math.round(distanceKm * 10) / 10;
+
+                    const freeRadius = restaurant.freeDeliveryRadius || 0;
+                    const perKmCharge = restaurant.chargePerKm || 0;
+
+                    if (distanceKm > freeRadius) {
+                        // User wants to charge for the ENTIRE distance if they are outside the free radius
+                        // (e.g. 5.3km total = 5.3 * 10 = ₹53, NOT 5.3 - 1.0)
+                        shipping = Math.round(distanceKm * perKmCharge);
+                    }
+                }
+            }
+        }
+
         const finalTotal = itemsTotal + totalTax + shipping - discount;
 
         res.json({
