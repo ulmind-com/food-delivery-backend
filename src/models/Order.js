@@ -55,6 +55,7 @@ const orderSchema = new mongoose.Schema(
         cgstTotal: { type: Number, default: 0 },
         sgstTotal: { type: Number, default: 0 },
         igstTotal: { type: Number, default: 0 },
+        deliveryFee: { type: Number, default: 0 },
         deliveryAddress: {
             addressLine1: String,
             addressLine2: String,

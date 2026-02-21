@@ -142,6 +142,7 @@ const updateUser = async (req, res, next) => {
             user.email = req.body.email || user.email;
             user.role = req.body.role || user.role;
             user.isActive = req.body.isActive !== undefined ? req.body.isActive : user.isActive;
+            user.isCodDisabled = req.body.isCodDisabled !== undefined ? req.body.isCodDisabled : user.isCodDisabled;
 
             const updatedUser = await user.save();
 
@@ -152,6 +153,7 @@ const updateUser = async (req, res, next) => {
                 email: updatedUser.email,
                 role: updatedUser.role,
                 isActive: updatedUser.isActive,
+                isCodDisabled: updatedUser.isCodDisabled,
             });
         } else {
             res.status(404);

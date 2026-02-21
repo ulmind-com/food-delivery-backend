@@ -1,6 +1,7 @@
 const schedule = require('node-schedule');
 const Coupon = require('../models/Coupon');
 const User = require('../models/User');
+const Restaurant = require('../models/Restaurant');
 const { sendCouponBroadcast } = require('./email.service');
 
 // Store active jobs to cancel them if needed (key: coupon code)
@@ -83,4 +84,37 @@ const rescheduleCouponBlasts = async () => {
     }
 };
 
-module.exports = { rescheduleCouponBlasts, scheduleCouponBlast, cancelCouponBlast };
+const initRestaurantCron = () => {
+    // Run every minute
+    schedule.scheduleJob('* * * * *', async () => {
+        try {
+            const restaurant = await Restaurant.findOne();
+            if (!restaurant) return;
+
+            if (!restaurant.openingTime || !restaurant.closingTime) return;
+
+            // Get current IST time in HH:mm format
+            const now = new Date();
+            const istTime = new Date(now.toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
+            const currentHhMm = String(istTime.getHours()).padStart(2, '0') + ':' + String(istTime.getMinutes()).padStart(2, '0');
+
+            // Toggle logic directly matched to minute to allow manual overrides in between
+            if (currentHhMm === restaurant.openingTime && !restaurant.isOpen) {
+                console.log(`[Auto-Schedule] Opening restaurant at ${currentHhMm}`);
+                restaurant.isOpen = true;
+                await restaurant.save();
+
+                // Optional: broadcast to sockets if you have global state tracking it here
+            } else if (currentHhMm === restaurant.closingTime && restaurant.isOpen) {
+                console.log(`[Auto-Schedule] Closing restaurant at ${currentHhMm}`);
+                restaurant.isOpen = false;
+                await restaurant.save();
+            }
+        } catch (error) {
+            console.error('[Auto-Schedule] Error checking restaurant hours:', error);
+        }
+    });
+    console.log('[Scheduler] Restaurant Auto-Open/Close Cron Initialized');
+};
+
+module.exports = { rescheduleCouponBlasts, scheduleCouponBlast, cancelCouponBlast, initRestaurantCron };

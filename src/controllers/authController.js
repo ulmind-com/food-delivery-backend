@@ -25,15 +25,18 @@ const registerUser = async (req, res, next) => {
         }
 
         // Address handling if provided during registration
-        const savedAddresses = address ? [address] : [];
-
-        const user = await User.create({
+        const userData = {
             name,
             email,
             password,
             mobile,
-            savedAddresses,
-        });
+        };
+
+        if (address && Object.keys(address).length > 0) {
+            userData.savedAddresses = [address];
+        }
+
+        const user = await User.create(userData);
 
         // Send Welcome Email
         sendWelcomeEmail(user).catch(err => console.error(err));
@@ -44,6 +47,7 @@ const registerUser = async (req, res, next) => {
                 name: user.name,
                 email: user.email,
                 role: user.role,
+                mobile: user.mobile,
                 token: generateToken(user._id),
             });
         } else {
@@ -70,6 +74,7 @@ const authUser = async (req, res, next) => {
                 name: user.name,
                 email: user.email,
                 role: user.role,
+                mobile: user.mobile,
                 token: generateToken(user._id),
             });
         } else {

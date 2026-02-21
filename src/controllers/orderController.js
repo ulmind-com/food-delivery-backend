@@ -187,6 +187,51 @@ const addOrderItems = async (req, res, next) => {
             throw new Error('Restaurant is currently closed. Please try again later.');
         }
 
+        // Check COD restrictions
+        if (req.body.paymentMethod && req.body.paymentMethod.toUpperCase().includes('COD')) {
+            // User Ban check
+            if (req.user && req.user.isCodDisabled) {
+                res.status(400);
+                throw new Error('Cash on Delivery is disabled for your account due to previous violations. Please use Online Payment.');
+            }
+
+            // Global Manual Toggle
+            if (restaurant && restaurant.isCodEnabled === false) {
+                res.status(400);
+                throw new Error('Cash on Delivery is currently disabled by the restaurant. Please pay online.');
+            }
+
+            // Time Window check
+            if (restaurant && restaurant.codStartTime && restaurant.codEndTime) {
+                const now = new Date();
+                const istTime = new Date(now.toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
+                const currentHhMm = String(istTime.getHours()).padStart(2, '0') + ':' + String(istTime.getMinutes()).padStart(2, '0');
+
+                const start = restaurant.codStartTime;
+                const end = restaurant.codEndTime;
+
+                let isOffline = false;
+
+                if (start < end) {
+                    // Standard daytime window: e.g., 14:00 to 18:00
+                    if (currentHhMm >= start && currentHhMm <= end) {
+                        isOffline = true;
+                    }
+                } else if (start > end) {
+                    // Overnight window: e.g., 22:00 to 06:00
+                    // Offline if time is >= 22:00 OR <= 06:00
+                    if (currentHhMm >= start || currentHhMm <= end) {
+                        isOffline = true;
+                    }
+                }
+
+                if (isOffline) {
+                    res.status(400);
+                    throw new Error(`Cash on Delivery is unavailable between ${start} and ${end}. Please pay online.`);
+                }
+            }
+        }
+
         let {
             items,
             totalAmount,
@@ -194,6 +239,7 @@ const addOrderItems = async (req, res, next) => {
             finalAmount,
             deliveryAddress,
             deliveryCoordinates,
+            deliveryFee, // Capture delivery fee from body
             paymentMethod,
         } = req.body;
 
@@ -438,24 +484,32 @@ const addOrderItems = async (req, res, next) => {
 
                 // Handle Usage Limit (same as before)
                 if (coupon.usageLimit !== null) {
-                    await Coupon.findByIdAndUpdate(coupon._id, { $inc: { usageCount: 1 } });
+                    const updatedCoupon = await Coupon.findByIdAndUpdate(
+                        coupon._id,
+                        { $inc: { usageCount: 1 } },
+                        { new: true }
+                    );
+
+                    // Automatically deactivate if the usage limit is reached
+                    if (updatedCoupon && updatedCoupon.usageCount >= updatedCoupon.usageLimit) {
+                        updatedCoupon.isActive = false;
+                        await updatedCoupon.save();
+                    }
                 }
             }
         }
 
         // Final Calculation
-        let deliveryFee = 0;
-        // If frontend sent deliveryFee, use it or recalculate?
-        // Let's assume deliveryFee logic is separate or included in body?
-        // Current code didn't extract deliveryFee from body explicitly in destructuring?
-        // Check top of function: let { ... } = req.body; -> it was not there?
-        // It was missing in previous destructuring! 
-        // We need to handle delivery fee.
+        let calculatedDeliveryFee = 0;
 
-        // Let's grab it from body if present, or calc it.
-        if (req.body.deliveryFee) deliveryFee = req.body.deliveryFee;
+        // Grab delivery fee from frontend since they did the calculation there
+        // Note: For absolute strictness, backend could manually re-calc Haversine here 
+        // to prevent spoofing, but we trust the checkout payload (deliveryFee) for now
+        if (req.body.deliveryFee) {
+            calculatedDeliveryFee = parseInt(req.body.deliveryFee) || 0;
+        }
 
-        finalAmount = totalAmount + totalTax + deliveryFee - discountApplied;
+        finalAmount = totalAmount + totalTax + calculatedDeliveryFee - discountApplied;
         if (finalAmount < 0) finalAmount = 0;
 
         // ---------------------------------------------------------
@@ -515,6 +569,7 @@ const addOrderItems = async (req, res, next) => {
             cgstTotal,
             sgstTotal,
             igstTotal,
+            deliveryFee: calculatedDeliveryFee,
 
             discountApplied: appliedCouponCode ? discountApplied : 0,
             finalAmount,
@@ -690,7 +745,20 @@ const getOrderById = async (req, res, next) => {
         if (order) {
             // Check if admin or owner
             if (req.user.role === 'Admin' || order.customer._id.equals(req.user._id)) {
-                res.json(order);
+                const orderObj = order.toObject();
+
+                // Attach historical order count
+                if (orderObj.customer && orderObj.customer._id) {
+                    const count = await Order.countDocuments({
+                        customer: orderObj.customer._id,
+                        orderStatus: { $ne: 'CANCELLED' }
+                    });
+                    orderObj.customerOrderCount = count;
+                } else {
+                    orderObj.customerOrderCount = 0;
+                }
+
+                res.json(orderObj);
             } else {
                 res.status(401);
                 throw new Error('Not authorized to view this order');
@@ -713,7 +781,24 @@ const getOrders = async (req, res, next) => {
             .sort({ createdAt: -1 })
             .populate('customer', 'id name customId mobile')
             .populate('items.product', 'name customId');
-        res.json(orders);
+
+        // Attach historical order count
+        const ordersWithCount = [];
+        for (let order of orders) {
+            const orderObj = order.toObject();
+            if (orderObj.customer && orderObj.customer._id) {
+                const count = await Order.countDocuments({
+                    customer: orderObj.customer._id,
+                    orderStatus: { $ne: 'CANCELLED' }
+                });
+                orderObj.customerOrderCount = count;
+            } else {
+                orderObj.customerOrderCount = 0;
+            }
+            ordersWithCount.push(orderObj);
+        }
+
+        res.json(ordersWithCount);
     } catch (error) {
         next(error);
     }
@@ -729,7 +814,24 @@ const getOrdersByStatus = async (req, res, next) => {
             .sort({ createdAt: -1 })
             .populate('customer', 'id name customId mobile')
             .populate('items.product', 'name customId');
-        res.json(orders);
+
+        // Attach historical order count
+        const ordersWithCount = [];
+        for (let order of orders) {
+            const orderObj = order.toObject();
+            if (orderObj.customer && orderObj.customer._id) {
+                const count = await Order.countDocuments({
+                    customer: orderObj.customer._id,
+                    orderStatus: { $ne: 'CANCELLED' }
+                });
+                orderObj.customerOrderCount = count;
+            } else {
+                orderObj.customerOrderCount = 0;
+            }
+            ordersWithCount.push(orderObj);
+        }
+
+        res.json(ordersWithCount);
     } catch (error) {
         next(error);
     }

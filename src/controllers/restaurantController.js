@@ -26,14 +26,22 @@ const getRestaurant = async (req, res, next) => {
 // @access  Private/Admin
 const updateRestaurant = async (req, res, next) => {
     try {
-        const { isOpen, name, address, location, deliveryRadius, gstIn, fssaiLicense, logo, mobile } = req.body;
+        const { isOpen, openingTime, closingTime, isCodEnabled, codStartTime, codEndTime, name, address, location, deliveryRadius, freeDeliveryRadius, chargePerKm, gstIn, fssaiLicense, logo, mobile } = req.body;
         const restaurant = await getRestaurantInstance();
 
         restaurant.isOpen = isOpen !== undefined ? isOpen : restaurant.isOpen;
+        restaurant.openingTime = openingTime || restaurant.openingTime;
+        restaurant.closingTime = closingTime || restaurant.closingTime;
+
+        if (isCodEnabled !== undefined) restaurant.isCodEnabled = isCodEnabled;
+        if (codStartTime !== undefined) restaurant.codStartTime = codStartTime;
+        if (codEndTime !== undefined) restaurant.codEndTime = codEndTime;
         restaurant.name = name || restaurant.name;
         restaurant.address = address || restaurant.address;
         if (location) restaurant.location = location;
-        restaurant.deliveryRadius = deliveryRadius || restaurant.deliveryRadius;
+        restaurant.deliveryRadius = deliveryRadius !== undefined ? deliveryRadius : restaurant.deliveryRadius;
+        restaurant.freeDeliveryRadius = freeDeliveryRadius !== undefined ? freeDeliveryRadius : restaurant.freeDeliveryRadius;
+        restaurant.chargePerKm = chargePerKm !== undefined ? chargePerKm : restaurant.chargePerKm;
         restaurant.gstIn = gstIn || restaurant.gstIn; // Update GST
         restaurant.fssaiLicense = fssaiLicense || restaurant.fssaiLicense; // Update FSSAI
         restaurant.logo = logo || restaurant.logo; // Update Logo

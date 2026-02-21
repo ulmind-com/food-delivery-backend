@@ -34,25 +34,27 @@ const userSchema = new mongoose.Schema(
             enum: ['Customer', 'Admin'],
             default: 'Customer',
         },
-        savedAddresses: [
-            new mongoose.Schema({
-                type: {
-                    type: String,
-                    enum: ['HOME', 'WORK', 'OTHER'],
-                    default: 'HOME',
-                },
-                addressLine1: String,
-                addressLine2: String,
-                city: String,
-                state: String,
-                postalCode: String,
-                mobile: String,
-                coordinates: {
-                    lat: Number,
-                    lng: Number
-                }
-            }, { timestamps: true })
-        ],
+        savedAddresses: {
+            type: [
+                new mongoose.Schema({
+                    type: {
+                        type: String,
+                        enum: ['HOME', 'WORK', 'OTHER'],
+                    },
+                    addressLine1: String,
+                    addressLine2: String,
+                    city: String,
+                    state: String,
+                    postalCode: String,
+                    mobile: String,
+                    coordinates: {
+                        lat: Number,
+                        lng: Number
+                    }
+                }, { timestamps: true })
+            ],
+            default: [],
+        },
         selectedAddress: {
             addressLine1: String,
             addressLine2: String,
@@ -68,6 +70,10 @@ const userSchema = new mongoose.Schema(
                 lat: Number,
                 lng: Number,
             },
+        },
+        isCodDisabled: {
+            type: Boolean, // Used to ban users from using COD
+            default: false,
         },
         isActive: {
             type: Boolean,
