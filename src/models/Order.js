@@ -10,7 +10,14 @@ const orderSchema = new mongoose.Schema(
         customer: {
             type: mongoose.Schema.Types.ObjectId,
             ref: 'User',
-            required: true,
+            required: false, // Optional for POS Walk-in orders
+        },
+        customerName: { type: String }, // For POS Walk-in
+        customerMobile: { type: String }, // For POS Walk-in
+        orderType: {
+            type: String,
+            enum: ['ONLINE', 'POS'],
+            default: 'ONLINE',
         },
         items: [
             {
@@ -72,7 +79,8 @@ const orderSchema = new mongoose.Schema(
         },
         paymentMethod: {
             type: String,
-            enum: ['COD', 'ONLINE'],
+            // Expanded to include POS offline payment methods
+            enum: ['COD', 'ONLINE', 'CASH', 'UPI', 'CARD'],
             required: true,
         },
         paymentStatus: {

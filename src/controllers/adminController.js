@@ -1,5 +1,6 @@
 const Order = require('../models/Order');
 const User = require('../models/User');
+const Product = require('../models/Product');
 
 // @desc    Get Admin Dashboard Stats
 // @route   GET /api/admin/dashboard
@@ -334,4 +335,112 @@ const getAnalytics = async (req, res, next) => {
     }
 };
 
-module.exports = { getDashboardStats, getAnalytics };
+// @desc    Create a new POS (Offline) Order
+// @route   POST /api/admin/pos/create
+// @access  Private/Admin
+const createPOSOrder = async (req, res, next) => {
+    try {
+        const { items, customerName, customerMobile, paymentMethod } = req.body;
+
+        if (!items || items.length === 0) {
+            res.status(400);
+            throw new Error('No order items provided');
+        }
+
+        let totalAmount = 0;
+        let cgstTotal = 0;
+        let sgstTotal = 0;
+        let igstTotal = 0;
+
+        // Verify and process items against the DB
+        for (let i = 0; i < items.length; i++) {
+            const productDoc = await Product.findById(items[i].product);
+            if (!productDoc) {
+                res.status(400);
+                throw new Error(`Product not found: ${items[i].product}`);
+            }
+
+            const variantName = items[i].variant || 'Standard';
+            const variant = productDoc.variants.find(v => v.name === variantName);
+            const price = variant ? variant.price : (productDoc.variants[0]?.price || 0);
+
+            if (price === 0) {
+                res.status(400);
+                throw new Error(`Invalid price for product ${productDoc.name}`);
+            }
+
+            items[i].price = price; // Ensure verified price
+            const itemTotal = price * items[i].quantity;
+            totalAmount += itemTotal;
+
+            // Taxes
+            const c = (itemTotal * (productDoc.cgst || 0)) / 100;
+            const s = (itemTotal * (productDoc.sgst || 0)) / 100;
+            const iVal = (itemTotal * (productDoc.igst || 0)) / 100;
+
+            items[i].cgst = productDoc.cgst;
+            items[i].sgst = productDoc.sgst;
+            items[i].igst = productDoc.igst;
+
+            cgstTotal += c;
+            sgstTotal += s;
+            igstTotal += iVal;
+        }
+
+        const taxAmount = cgstTotal + sgstTotal + igstTotal;
+        const finalAmount = totalAmount + taxAmount;
+
+        // Map items exactly as the schema requires
+        const orderItems = items.map(item => ({
+            product: item.product,
+            variant: item.variant || 'Standard',
+            quantity: item.quantity,
+            price: item.price,
+            cgst: item.cgst,
+            sgst: item.sgst,
+            igst: item.igst
+        }));
+
+        const newOrder = new Order({
+            orderType: 'POS',
+            items: orderItems,
+            totalAmount,
+            taxAmount,
+            cgstTotal,
+            sgstTotal,
+            igstTotal,
+            discountApplied: 0,
+            deliveryFee: 0,
+            finalAmount,
+            paymentMethod: paymentMethod || 'CASH',
+            paymentStatus: 'PAID',
+            orderStatus: 'DELIVERED', // Automatically fulfilled
+            customerName: customerName || 'Walk-in Customer',
+            customerMobile: customerMobile || '',
+        });
+
+        const createdOrder = await newOrder.save();
+
+        res.status(201).json(createdOrder);
+    } catch (error) {
+        next(error);
+    }
+};
+
+// @desc    Get all POS (Offline) Orders
+// @route   GET /api/admin/pos/orders
+// @access  Private/Admin
+const getPOSOrders = async (req, res, next) => {
+    try {
+        // Find orders explicitly created via POS
+        const posOrders = await Order.find({ orderType: 'POS' })
+            .populate('items.product', 'name imageURL isVeg type')
+            .sort({ createdAt: -1 });
+
+        res.json(posOrders);
+    } catch (error) {
+        next(error);
+    }
+};
+
+module.exports = { getDashboardStats, getAnalytics, createPOSOrder, getPOSOrders };

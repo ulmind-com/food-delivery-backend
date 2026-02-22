@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { getDashboardStats, getAnalytics } = require('../controllers/adminController');
+const { getDashboardStats, getAnalytics, createPOSOrder, getPOSOrders } = require('../controllers/adminController');
 const { protect, admin } = require('../middleware/authMiddleware');
 
 /**
@@ -130,5 +130,9 @@ router.get('/dashboard', protect, admin, getDashboardStats);
  *         description: Not authorized as admin
  */
 router.get('/analytics', protect, admin, getAnalytics);
+
+// POS Routes
+router.post('/pos/create', protect, admin, createPOSOrder);
+router.get('/pos/orders', protect, admin, getPOSOrders);
 
 module.exports = router;
