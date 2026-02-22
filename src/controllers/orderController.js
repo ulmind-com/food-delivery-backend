@@ -777,7 +777,7 @@ const getOrderById = async (req, res, next) => {
 // @access  Private/Admin
 const getOrders = async (req, res, next) => {
     try {
-        const orders = await Order.find({})
+        const orders = await Order.find({ orderType: { $ne: 'POS' } })
             .sort({ createdAt: -1 })
             .populate('customer', 'id name customId mobile')
             .populate('items.product', 'name customId');
@@ -810,7 +810,7 @@ const getOrders = async (req, res, next) => {
 const getOrdersByStatus = async (req, res, next) => {
     try {
         const status = req.params.status.toUpperCase();
-        const orders = await Order.find({ orderStatus: status })
+        const orders = await Order.find({ orderStatus: status, orderType: { $ne: 'POS' } })
             .sort({ createdAt: -1 })
             .populate('customer', 'id name customId mobile')
             .populate('items.product', 'name customId');
