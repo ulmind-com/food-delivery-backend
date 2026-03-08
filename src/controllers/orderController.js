@@ -78,6 +78,15 @@ const initiateCheckout = async (req, res, next) => {
             } else {
                 price = variant.price;
             }
+
+            // Apply Product-Level discount (if valid)
+            const hasDiscount = productDoc.discountPercentage > 0;
+            const notExpired = !productDoc.discountExpiresAt || new Date(productDoc.discountExpiresAt) > new Date();
+            if (hasDiscount && notExpired) {
+                price = Math.round(price * (1 - productDoc.discountPercentage / 100));
+            }
+
+            items[i].price = price; // Update the item payload so tax calculates securely
             totalAmount += price * items[i].quantity;
         }
 
@@ -284,54 +293,46 @@ const addOrderItems = async (req, res, next) => {
         // Fetch Products to get Prices if missing
         // Product already imported at top
         for (let i = 0; i < items.length; i++) {
-            if (!items[i].price) {
-                const productDoc = await Product.findById(items[i].product);
-                if (!productDoc) {
+            const productDoc = await Product.findById(items[i].product);
+            if (!productDoc) {
+                res.status(400);
+                throw new Error(`Product ${items[i].product} not found`);
+            }
+
+            // Find matching variant
+            const variantName = items[i].variant || 'Standard';
+            const variant = productDoc.variants.find(v => v.name === variantName);
+
+            let basePrice = 0;
+            if (!variant) {
+                if (productDoc.variants.length > 0) {
+                    basePrice = productDoc.variants[0].price;
+                    items[i].variant = productDoc.variants[0].name; // Auto-correct variant name
+                } else {
                     res.status(400);
-                    throw new Error(`Product ${items[i].product} not found`);
+                    throw new Error(`Product ${productDoc.name} has no price/variants`);
                 }
-
-                // Find matching variant
-                const variantName = items[i].variant || 'Standard';
-                const variant = productDoc.variants.find(v => v.name === variantName);
-
-                if (!variant) {
-                    // Fallback to first variant if specific one not found (or handle error)
-                    if (productDoc.variants.length > 0) {
-                        items[i].price = productDoc.variants[0].price;
-                        items[i].variant = productDoc.variants[0].name; // Auto-correct variant name
-                    } else {
-                        res.status(400);
-                        throw new Error(`Product ${productDoc.name} has no price/variants`);
-                    }
-                } else {
-                    items[i].price = variant.price;
-                }
+            } else {
+                basePrice = variant.price;
             }
 
-            // Fetch Tax info from Product
-            try {
-                // Use singleton Product model require from top of file? 
-                // Currently defining it inside function was redundant.
-                // Assuming Product is available in scope (it is required at top).
-                const productDoc = await Product.findById(items[i].product);
-
-                if (productDoc) {
-                    console.log(`[Order Debug] Found Product: ${productDoc.name}, Price: ${productDoc.price}`);
-                    console.log(`[Order Debug] Tax Rates - CGST: ${productDoc.cgst}, SGST: ${productDoc.sgst}, IGST: ${productDoc.igst}`);
-
-                    items[i].hsnCode = productDoc.hsnCode;
-                    items[i].cgst = productDoc.cgst || 0;
-                    items[i].sgst = productDoc.sgst || 0;
-                    items[i].igst = productDoc.igst || 0;
-                } else {
-                    console.log(`[Order Debug] Product not found for ID: ${items[i].product}`);
-                    items[i].cgst = 0; items[i].sgst = 0; items[i].igst = 0;
-                }
-            } catch (err) {
-                console.error(`[Order Debug] Error fetching product for tax: ${err.message}`);
-                items[i].cgst = 0; items[i].sgst = 0; items[i].igst = 0;
+            // Apply Product-Level discount securely
+            const hasDiscount = productDoc.discountPercentage > 0;
+            const notExpired = !productDoc.discountExpiresAt || new Date(productDoc.discountExpiresAt) > new Date();
+            if (hasDiscount && notExpired) {
+                basePrice = Math.round(basePrice * (1 - productDoc.discountPercentage / 100));
             }
+
+            // Overwrite price securely unconditionally
+            items[i].price = basePrice;
+
+            // Apply Tax Config
+            items[i].hsnCode = productDoc.hsnCode || '';
+            items[i].cgst = productDoc.cgst || 0;
+            items[i].sgst = productDoc.sgst || 0;
+            items[i].igst = productDoc.igst || 0;
+
+            console.log(`[Order Debug] Secured Product: ${productDoc.name}, Price: ${basePrice}, Taxes: CGST=${items[i].cgst}, SGST=${items[i].sgst}`);
         }
 
         // Calculate Tax Totals
@@ -782,21 +783,41 @@ const getOrders = async (req, res, next) => {
             .populate('customer', 'id name customId mobile')
             .populate('items.product', 'name customId');
 
-        // Attach historical order count
-        const ordersWithCount = [];
-        for (let order of orders) {
-            const orderObj = order.toObject();
-            if (orderObj.customer && orderObj.customer._id) {
-                const count = await Order.countDocuments({
-                    customer: orderObj.customer._id,
+        // Extract unique customer IDs
+        const customerIds = [...new Set(orders
+            .map(o => o.customer?._id?.toString())
+            .filter(Boolean)
+        )];
+
+        // Run a single aggregation query to get counts for all these customers
+        const counts = await Order.aggregate([
+            {
+                $match: {
+                    customer: { $in: customerIds.map(id => new mongoose.Types.ObjectId(id)) },
                     orderStatus: { $ne: 'CANCELLED' }
-                });
-                orderObj.customerOrderCount = count;
-            } else {
-                orderObj.customerOrderCount = 0;
+                }
+            },
+            {
+                $group: {
+                    _id: "$customer",
+                    count: { $sum: 1 }
+                }
             }
-            ordersWithCount.push(orderObj);
-        }
+        ]);
+
+        // Map count by customer ID for O(1) lookup
+        const countMap = {};
+        counts.forEach(c => {
+            countMap[c._id.toString()] = c.count;
+        });
+
+        // Attach historical order count
+        const ordersWithCount = orders.map(order => {
+            const orderObj = order.toObject();
+            const cid = orderObj.customer?._id?.toString();
+            orderObj.customerOrderCount = cid ? (countMap[cid] || 0) : 0;
+            return orderObj;
+        });
 
         res.json(ordersWithCount);
     } catch (error) {
@@ -815,21 +836,41 @@ const getOrdersByStatus = async (req, res, next) => {
             .populate('customer', 'id name customId mobile')
             .populate('items.product', 'name customId');
 
-        // Attach historical order count
-        const ordersWithCount = [];
-        for (let order of orders) {
-            const orderObj = order.toObject();
-            if (orderObj.customer && orderObj.customer._id) {
-                const count = await Order.countDocuments({
-                    customer: orderObj.customer._id,
+        // Extract unique customer IDs
+        const customerIds = [...new Set(orders
+            .map(o => o.customer?._id?.toString())
+            .filter(Boolean)
+        )];
+
+        // Run a single aggregation query
+        const counts = await Order.aggregate([
+            {
+                $match: {
+                    customer: { $in: customerIds.map(id => new mongoose.Types.ObjectId(id)) },
                     orderStatus: { $ne: 'CANCELLED' }
-                });
-                orderObj.customerOrderCount = count;
-            } else {
-                orderObj.customerOrderCount = 0;
+                }
+            },
+            {
+                $group: {
+                    _id: "$customer",
+                    count: { $sum: 1 }
+                }
             }
-            ordersWithCount.push(orderObj);
-        }
+        ]);
+
+        // Map count by customer ID
+        const countMap = {};
+        counts.forEach(c => {
+            countMap[c._id.toString()] = c.count;
+        });
+
+        // Attach historical order count
+        const ordersWithCount = orders.map(order => {
+            const orderObj = order.toObject();
+            const cid = orderObj.customer?._id?.toString();
+            orderObj.customerOrderCount = cid ? (countMap[cid] || 0) : 0;
+            return orderObj;
+        });
 
         res.json(ordersWithCount);
     } catch (error) {
@@ -982,6 +1023,60 @@ const updateOrderStatus = async (req, res, next) => {
     }
 };
 
+// @desc    Update preparation time (Admin)
+// @route   PUT /api/admin/orders/:id/preparation-time
+// @access  Private/Admin
+const updatePreparationTime = async (req, res, next) => {
+    try {
+        const order = await Order.findOne(resolveId(req.params.id));
+
+        if (!order) {
+            res.status(404);
+            throw new Error('Order not found');
+        }
+
+        const { preparationTime } = req.body;
+
+        if (preparationTime === undefined || preparationTime < 0) {
+            res.status(400);
+            throw new Error('Valid preparation time is required');
+        }
+
+        order.preparationTime = preparationTime;
+        let statusUpdated = false;
+        // Auto-promote to PREPARING if currently ACCEPTED
+        if (order.orderStatus === 'ACCEPTED' || order.status === 'ACCEPTED') {
+            order.orderStatus = 'PREPARING';
+            order.status = 'PREPARING';
+            statusUpdated = true;
+        }
+
+        const updatedOrder = await order.save();
+
+        // Emit real-time update
+        const io = req.app.get('io');
+        if (io) {
+            io.to(`order_${order._id}`).emit('preparationTimeUpdated', {
+                orderId: order._id,
+                customId: order.customId,
+                preparationTime,
+            });
+            if (statusUpdated) {
+                io.to(`order_${order._id}`).emit('orderStatusUpdated', {
+                    orderId: order._id,
+                    status: 'PREPARING',
+                });
+            }
+            console.log(`[Socket] Emitted 'preparationTimeUpdated' for Order #${order.customId} -> ${preparationTime} mins`);
+        }
+
+        res.json(updatedOrder);
+
+    } catch (error) {
+        next(error);
+    }
+};
+
 // @desc    Update Payment Status (Admin - mainly for COD)
 // @route   PUT /api/admin/orders/:id/payment-status
 // @access  Private/Admin
@@ -1021,5 +1116,6 @@ module.exports = {
     verifyOrderPayment,
     initiateCheckout,
     updatePaymentStatus,
+    updatePreparationTime,
     getOrdersByStatus
 };

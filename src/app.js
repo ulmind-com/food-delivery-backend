@@ -79,6 +79,7 @@ app.use('/api/admin', adminRoutes);
 app.use('/api/upload', uploadRoutes);
 app.use('/api/reviews', reviewRoutes);
 app.use('/api/chat', chatRoutes);
+app.use('/api/vlogs', require('./routes/vlogRoutes'));
 
 app.get('/', (req, res) => {
     res.send('API is running...');

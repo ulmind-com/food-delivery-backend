@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { getDashboardStats, getAnalytics, createPOSOrder, getPOSOrders } = require('../controllers/adminController');
+const { getDashboardStats, getAnalytics, getMapAnalytics, createPOSOrder, getPOSOrders } = require('../controllers/adminController');
 const { protect, admin } = require('../middleware/authMiddleware');
 
 /**
@@ -130,6 +130,31 @@ router.get('/dashboard', protect, admin, getDashboardStats);
  *         description: Not authorized as admin
  */
 router.get('/analytics', protect, admin, getAnalytics);
+
+/**
+ * @swagger
+ * /api/admin/analytics/map:
+ *   get:
+ *     summary: Get Map Analytics (Spatial Order Visualization)
+ *     tags: [Admin]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: startDate
+ *         schema:
+ *           type: string
+ *         description: Start Date (Optional)
+ *       - in: query
+ *         name: endDate
+ *         schema:
+ *           type: string
+ *         description: End Date (Optional)
+ *     responses:
+ *       200:
+ *         description: Coordinates retrieved successfully
+ */
+router.get('/analytics/map', protect, admin, getMapAnalytics);
 
 // POS Routes
 router.post('/pos/create', protect, admin, createPOSOrder);

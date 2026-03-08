@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const Category = require('../models/Category');
 const Product = require('../models/Product');
+const { enrichProductWithDiscount } = require('./productController');
 
 // Helper to resolve ID (ObjectId or customId)
 const resolveId = (id) => {
@@ -39,9 +40,10 @@ const getCategoryById = async (req, res, next) => {
     try {
         const category = await Category.findOne(resolveId(req.params.id));
         if (category) {
-            // Also fetch products for this category? User said "inside category show menu"
             const products = await Product.find({ category: category._id, isAvailable: true });
-            res.json({ ...category.toObject(), products });
+            // Enrich products with discount data
+            const enrichedProducts = products.map(p => enrichProductWithDiscount(p));
+            res.json({ ...category.toObject(), products: enrichedProducts });
         } else {
             res.status(404);
             throw new Error('Category not found');
