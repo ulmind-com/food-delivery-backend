@@ -340,7 +340,7 @@ const getAnalytics = async (req, res, next) => {
 // @access  Private/Admin
 const createPOSOrder = async (req, res, next) => {
     try {
-        const { items, customerName, customerMobile, paymentMethod } = req.body;
+        const { items, customerName, customerMobile, paymentMethod, discountType, discountValue } = req.body;
 
         if (!items || items.length === 0) {
             res.status(400);
@@ -388,7 +388,18 @@ const createPOSOrder = async (req, res, next) => {
         }
 
         const taxAmount = cgstTotal + sgstTotal + igstTotal;
-        const finalAmount = totalAmount + taxAmount;
+        const subtotalWithTax = totalAmount + taxAmount;
+
+        // Calculate discount
+        let discountAmount = 0;
+        if (discountType === 'FLAT' && discountValue > 0) {
+            discountAmount = Math.min(discountValue, subtotalWithTax); // Can't discount more than total
+        } else if (discountType === 'PERCENTAGE' && discountValue > 0) {
+            discountAmount = Math.min((subtotalWithTax * discountValue) / 100, subtotalWithTax);
+        }
+        discountAmount = Math.round(discountAmount * 100) / 100; // Round to 2 decimals
+
+        const finalAmount = Math.ceil(subtotalWithTax - discountAmount);
 
         // Map items exactly as the schema requires
         const orderItems = items.map(item => ({
@@ -409,7 +420,9 @@ const createPOSOrder = async (req, res, next) => {
             cgstTotal,
             sgstTotal,
             igstTotal,
-            discountApplied: 0,
+            discountApplied: discountAmount,
+            discountType: discountType || 'NONE',
+            discountValue: discountValue || 0,
             deliveryFee: 0,
             finalAmount,
             paymentMethod: paymentMethod || 'CASH',
@@ -443,4 +456,51 @@ const getPOSOrders = async (req, res, next) => {
     }
 };
 
-module.exports = { getDashboardStats, getAnalytics, createPOSOrder, getPOSOrders };
+// @desc    Get Geo-Spatial Analytics (Orders on Map)
+// @route   GET /api/admin/analytics/map
+// @access  Private/Admin
+const getMapAnalytics = async (req, res, next) => {
+    try {
+        let { startDate, endDate } = req.query;
+        let start, end;
+
+        if (startDate && endDate) {
+            start = parseDateAsIST(startDate, false);
+            end = parseDateAsIST(endDate, true);
+        }
+
+        const matchStage = {
+            'deliveryCoordinates.lat': { $exists: true, $ne: null },
+            'deliveryCoordinates.lng': { $exists: true, $ne: null },
+        };
+
+        if (start && end) {
+            matchStage.createdAt = { $gte: start, $lte: end };
+        }
+
+        const orders = await Order.find(matchStage)
+            .select('deliveryCoordinates finalAmount orderStatus createdAt customId')
+            .populate('customer', 'name mobile profileImage')
+            .sort({ createdAt: -1 })
+            .limit(2000); // 2000 nodes is heavy but viable for map
+
+        const mapData = orders.map(o => ({
+            id: o._id,
+            customId: o.customId || o._id.toString().slice(-6).toUpperCase(),
+            lat: o.deliveryCoordinates.lat,
+            lng: o.deliveryCoordinates.lng,
+            amount: o.finalAmount || 0,
+            status: o.orderStatus,
+            customerName: o.customer ? o.customer.name : 'Unknown',
+            customerMobile: o.customer ? o.customer.mobile : 'N/A',
+            customerImage: o.customer ? o.customer.profileImage : '',
+            createdAt: o.createdAt,
+        }));
+
+        res.json(mapData);
+    } catch (error) {
+        next(error);
+    }
+};
+
+module.exports = { getDashboardStats, getAnalytics, getMapAnalytics, createPOSOrder, getPOSOrders };

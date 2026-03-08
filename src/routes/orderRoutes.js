@@ -11,6 +11,7 @@ const {
     verifyOrderPayment,
     initiateCheckout,
     updatePaymentStatus,
+    updatePreparationTime,
     getOrdersByStatus
 } = require('../controllers/orderController');
 const { createPaymentOrder } = require('../controllers/paymentController');
@@ -501,5 +502,46 @@ router.route('/admin/orders/:id/status').put(protect, admin, updateOrderStatus);
  *         description: Not authorized as admin
  */
 router.route('/admin/orders/:id/payment-status').put(protect, admin, updatePaymentStatus);
+
+/**
+ * @swagger
+ * /api/admin/orders/{id}/preparation-time:
+ *   put:
+ *     summary: Update order preparation time (Admin)
+ *     tags: [Orders]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: Order ID or CustomID
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - preparationTime
+ *             properties:
+ *               preparationTime:
+ *                 type: number
+ *                 description: Estimated preparation time in minutes
+ *     responses:
+ *       200:
+ *         description: Preparation time updated
+ *       400:
+ *         description: Invalid preparation time
+ *       404:
+ *         description: Order not found
+ *       401:
+ *         description: Not authorized
+ *       403:
+ *         description: Not authorized as admin
+ */
+router.route('/admin/orders/:id/preparation-time').put(protect, admin, updatePreparationTime);
 
 module.exports = router;

@@ -7,6 +7,34 @@ const resolveId = (id) => {
     return mongoose.Types.ObjectId.isValid(id) ? { _id: id } : { customId: id };
 };
 
+// Shared helper to enrich a product with discount info
+const enrichProductWithDiscount = (product) => {
+    const p = typeof product.toObject === 'function' ? product.toObject() : { ...product };
+    const now = new Date();
+    const isDiscountActive = p.discountPercentage > 0 && p.discountExpiresAt && new Date(p.discountExpiresAt) > now;
+
+    if (isDiscountActive) {
+        p.hasDiscount = true;
+        // Set top-level originalPrice and discounted price (from first variant)
+        const firstVariant = p.variants?.[0];
+        if (firstVariant) {
+            p.originalPrice = firstVariant.price; // original stored price
+            p.price = Math.round(firstVariant.price * (1 - p.discountPercentage / 100)); // discounted
+        }
+        p.variants = p.variants.map(v => ({
+            ...v,
+            originalPrice: v.price,
+            price: Math.round(v.price * (1 - p.discountPercentage / 100)),
+            discountedPrice: Math.round(v.price * (1 - p.discountPercentage / 100))
+        }));
+    } else {
+        p.hasDiscount = false;
+        p.discountPercentage = 0;
+        p.discountExpiresAt = null;
+    }
+    return p;
+};
+
 // @desc    Get all active products with filters (Public)
 // @route   GET /api/menu
 // @access  Public
@@ -51,29 +79,7 @@ const getProducts = async (req, res, next) => {
         const products = await Product.find(query).populate('category', 'name customId');
 
         // Transform products to include dynamic discount info
-        const now = new Date();
-        const enrichedProducts = products.map(product => {
-            const p = product.toObject();
-
-            // Check if discount is active
-            const isDiscountActive = p.discountPercentage > 0 && p.discountExpiresAt && new Date(p.discountExpiresAt) > now;
-
-            if (isDiscountActive) {
-                p.hasDiscount = true;
-                p.variants = p.variants.map(v => ({
-                    ...v,
-                    originalPrice: v.price,
-                    price: Math.round(v.price * (1 - p.discountPercentage / 100)), // Updates the main displayed price
-                    discountedPrice: Math.round(v.price * (1 - p.discountPercentage / 100)) // Explicit field
-                }));
-                // Calculate time remaining in human readable format? Frontend can do it from discountExpiresAt
-            } else {
-                p.hasDiscount = false;
-                p.discountPercentage = 0;
-                p.discountExpiresAt = null;
-            }
-            return p;
-        });
+        const enrichedProducts = products.map(product => enrichProductWithDiscount(product));
 
         res.json(enrichedProducts);
     } catch (error) {
@@ -101,7 +107,9 @@ const getProductById = async (req, res, next) => {
         const product = await Product.findOne(resolveId(req.params.id)).populate('category', 'name customId');
 
         if (product) {
-            res.json(product);
+            // Enrich with discount info (same as menu listing)
+            const enriched = enrichProductWithDiscount(product);
+            res.json(enriched);
         } else {
             res.status(404);
             throw new Error('Product not found');
@@ -318,5 +326,6 @@ module.exports = {
     updateProduct,
     deleteProduct,
     applyDiscount,
-    removeDiscount
+    removeDiscount,
+    enrichProductWithDiscount
 };

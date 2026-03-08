@@ -53,6 +53,15 @@ const orderSchema = new mongoose.Schema(
             type: Number,
             default: 0,
         },
+        discountType: {
+            type: String,
+            enum: ['FLAT', 'PERCENTAGE', 'NONE'],
+            default: 'NONE',
+        },
+        discountValue: {
+            type: Number,
+            default: 0,
+        },
         finalAmount: {
             type: Number,
             required: true,
@@ -116,6 +125,9 @@ const orderSchema = new mongoose.Schema(
         cancellationReason: {
             type: String, // Reason for cancellation (User or Admin provided)
         },
+        preparationTime: {
+            type: Number, // Estimated preparation time in minutes (Admin provided)
+        },
         deliveryInstruction: {
             type: String, // Special instructions from user (e.g. "Leave at door", "Dont ring bell")
         },
@@ -125,20 +137,23 @@ const orderSchema = new mongoose.Schema(
     }
 );
 
+const crypto = require('crypto');
+
 // Pre-save hook to generate customId
 orderSchema.pre('save', async function () {
     if (!this.isNew) return;
 
-    try {
-        const counter = await Counter.findOneAndUpdate(
-            { id: 'orderId' },
-            { $inc: { seq: 1 } },
-            { new: true, upsert: true }
-        );
+    let isUnique = false;
+    while (!isUnique) {
+        // Generate a secure 8-character uppercase alphanumeric string
+        const randomStr = crypto.randomBytes(4).toString('hex').toUpperCase();
+        const candidateId = `ORD-${randomStr}`;
 
-        this.customId = `ORD-${counter.seq}`;
-    } catch (error) {
-        throw error;
+        const existingOrder = await mongoose.models.Order.findOne({ customId: candidateId });
+        if (!existingOrder) {
+            this.customId = candidateId;
+            isUnique = true;
+        }
     }
 });
 
