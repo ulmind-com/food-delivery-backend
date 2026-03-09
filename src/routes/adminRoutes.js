@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { getDashboardStats, getAnalytics, getMapAnalytics, createPOSOrder, getPOSOrders } = require('../controllers/adminController');
+const { getDashboardStats, getAnalytics, getMapAnalytics, createPOSOrder, getPOSOrders, processRefund } = require('../controllers/adminController');
 const { protect, admin } = require('../middleware/authMiddleware');
 
 /**
@@ -159,5 +159,8 @@ router.get('/analytics/map', protect, admin, getMapAnalytics);
 // POS Routes
 router.post('/pos/create', protect, admin, createPOSOrder);
 router.get('/pos/orders', protect, admin, getPOSOrders);
+
+// Refund Routes
+router.put('/orders/:id/refund', protect, admin, processRefund);
 
 module.exports = router;

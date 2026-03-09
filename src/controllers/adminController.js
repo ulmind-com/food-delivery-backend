@@ -503,4 +503,63 @@ const getMapAnalytics = async (req, res, next) => {
     }
 };
 
-module.exports = { getDashboardStats, getAnalytics, getMapAnalytics, createPOSOrder, getPOSOrders };
+// @desc    Process a Pending Refund
+// @route   PUT /api/admin/orders/:id/refund
+// @access  Private/Admin
+const processRefund = async (req, res, next) => {
+    try {
+        const orderId = req.params.id;
+        const query = require('mongoose').Types.ObjectId.isValid(orderId) ? { _id: orderId } : { customId: orderId };
+
+        const order = await Order.findOne(query);
+
+        if (!order) {
+            res.status(404);
+            throw new Error('Order not found');
+        }
+
+        if (order.refundStatus === 'PROCESSED') {
+            res.status(400);
+            throw new Error('Refund already processed');
+        }
+
+        const isEligible = order.orderStatus === 'CANCELLED' &&
+            order.paymentMethod === 'ONLINE' &&
+            order.paymentStatus === 'PAID';
+
+        if (order.refundStatus === 'NO_REFUND' && !isEligible) {
+            res.status(400);
+            throw new Error('Order is not eligible for a refund');
+        }
+
+
+
+        order.refundStatus = 'PROCESSED';
+        order.refundProcessedAt = new Date();
+
+        const updatedOrder = await order.save();
+
+        // Emit real-time status update to order room and admin room
+        const io = req.app.get('io');
+        if (io) {
+            io.to(`order_${updatedOrder._id}`).emit('refundStatusUpdated', {
+                orderId: updatedOrder._id,
+                customId: updatedOrder.customId,
+                refundStatus: 'PROCESSED',
+                refundProcessedAt: updatedOrder.refundProcessedAt,
+            });
+            // Emit globally so admin dashboards catch it too
+            io.emit('adminRefundUpdated', {
+                orderId: updatedOrder._id,
+                refundStatus: 'PROCESSED',
+            });
+        }
+
+        res.json(updatedOrder);
+
+    } catch (error) {
+        next(error);
+    }
+};
+
+module.exports = { getDashboardStats, getAnalytics, getMapAnalytics, createPOSOrder, getPOSOrders, processRefund };

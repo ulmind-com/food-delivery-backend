@@ -538,6 +538,31 @@ const addOrderItems = async (req, res, next) => {
                     razorpayPaymentId,
                     razorpaySignature,
                 };
+
+                // Fetch Detailed Payment Metadata from Razorpay
+                try {
+                    const rzPayment = await razorpay.payments.fetch(razorpayPaymentId);
+                    if (rzPayment) {
+                        const method = rzPayment.method;
+                        const details = { method };
+
+                        if (method === 'upi') {
+                            details.upiId = rzPayment.vpa;
+                        } else if (method === 'card') {
+                            details.cardNetwork = rzPayment.card?.network;
+                            details.cardLast4 = rzPayment.card?.last4;
+                        } else if (method === 'wallet') {
+                            details.wallet = rzPayment.wallet;
+                        } else if (method === 'netbanking') {
+                            details.bank = rzPayment.bank;
+                        }
+
+                        paymentInfo.paymentDetails = details;
+                    }
+                } catch (fetchErr) {
+                    console.error('[Razorpay Checkout Metadata Fetch Error]', fetchErr);
+                    // Non-blocking: If fetching fails, we still mark the order as PAID
+                }
             }
             else if (!razorpayOrderId) {
                 try {
@@ -596,33 +621,33 @@ const addOrderItems = async (req, res, next) => {
         // Send Email: Only if PAID or COD. If Pending Online, user hasn't paid yet.
         // But functionally, the "Order Placed" email is usually sent.
         // We can send it with "Payment Pending" status.
-        const { sendOrderStatusEmail } = require('../utils/email.service');
-        // User already imported at top
-        const user = await User.findById(req.user._id);
-        if (user) {
-            // Populate product details for email images
-            const populatedOrder = await Order.findById(createdOrder._id).populate('items.product');
-            sendOrderStatusEmail(populatedOrder, user).catch(err => console.error(err));
-        }
+        // Send Email & Calculate Distance Asynchronously (Non-blocking)
+        setTimeout(async () => {
+            try {
+                // 1. Send Email
+                const user = await User.findById(req.user._id);
+                if (user) {
+                    const populatedOrder = await Order.findById(createdOrder._id).populate('items.product');
+                    sendOrderStatusEmail(populatedOrder, user).catch(err => console.error(err));
+                }
+
+                // 2. Pre-calculate Distance for later use (optional cache/db update if needed)
+                const addrCoords = deliveryAddress && deliveryAddress.coordinates;
+                if (addrCoords && addrCoords.lat && addrCoords.lng) {
+                    getOrderDistance(addrCoords.lat, addrCoords.lng).catch(e => console.error(e));
+                }
+            } catch (err) {
+                console.error('[Async Post-Order Setup Error]', err);
+            }
+        }, 0);
 
         // Real-time Update for Admin
         const io = req.app.get('io');
         if (io) {
             io.emit('newOrder', createdOrder);
-            console.log(`[Order] Emitted 'newOrder' event for Order #${createdOrder.customId}`);
-        }
-
-        // Calculate distance between restaurant and delivery address (if coordinates available)
-        let distanceFromRestaurant = null;
-        const addrCoords = deliveryAddress && deliveryAddress.coordinates;
-        if (addrCoords && addrCoords.lat && addrCoords.lng) {
-            distanceFromRestaurant = await getOrderDistance(addrCoords.lat, addrCoords.lng);
         }
 
         const orderResponse = createdOrder.toObject();
-        if (distanceFromRestaurant) {
-            orderResponse.distanceFromRestaurant = distanceFromRestaurant;
-        }
 
         res.status(201).json(orderResponse);
     } catch (error) {
@@ -638,6 +663,7 @@ const verifyOrderPayment = async (req, res, next) => {
     try {
         const { orderId, razorpayPaymentId, razorpaySignature } = req.body;
         const { verifyPaymentSignature } = require('./paymentController');
+        const razorpay = require('../utils/payment');
 
         const order = await Order.findById(orderId);
         if (!order) {
@@ -657,10 +683,36 @@ const verifyOrderPayment = async (req, res, next) => {
             throw new Error('Invalid Payment Signature');
         }
 
-        // Update Order
+        // Update Order Basic Info
         order.paymentStatus = 'PAID';
         order.razorpayPaymentId = razorpayPaymentId;
         order.razorpaySignature = razorpaySignature;
+
+        // Fetch Detailed Payment Metadata from Razorpay
+        try {
+            const rzPayment = await razorpay.payments.fetch(razorpayPaymentId);
+            if (rzPayment) {
+                const method = rzPayment.method;
+                const details = { method };
+
+                if (method === 'upi') {
+                    details.upiId = rzPayment.vpa;
+                } else if (method === 'card') {
+                    details.cardNetwork = rzPayment.card?.network;
+                    details.cardLast4 = rzPayment.card?.last4;
+                } else if (method === 'wallet') {
+                    details.wallet = rzPayment.wallet;
+                } else if (method === 'netbanking') {
+                    details.bank = rzPayment.bank;
+                }
+
+                order.paymentDetails = details;
+            }
+        } catch (fetchErr) {
+            console.error('[Razorpay Metadata Fetch Error]', fetchErr);
+            // Non-blocking: If fetching fails, we still mark the order as PAID
+        }
+
         const updatedOrder = await order.save();
 
         res.json(updatedOrder);
@@ -706,6 +758,12 @@ const cancelOrder = async (req, res, next) => {
         const reason = req.body.reason || (req.user.role === 'Admin' ? 'Admin Cancelled' : 'User Cancelled');
         order.cancellationReason = reason;
         order.orderStatus = 'CANCELLED';
+
+        // Auto initiate refund if paid online
+        if (order.paymentMethod === 'ONLINE' && order.paymentStatus === 'PAID') {
+            order.refundStatus = 'PENDING';
+        }
+
         const updatedOrder = await order.save();
 
         // Send Email for Cancellation
@@ -714,6 +772,20 @@ const cancelOrder = async (req, res, next) => {
         if (user) {
             const reason = req.body.reason || (req.user.role === 'Admin' ? 'Admin Cancelled' : 'User Cancelled');
             sendOrderCancelledEmail(updatedOrder, user, reason).catch(err => console.error(err));
+        }
+
+        const io = req.app.get('io');
+        if (io) {
+            io.emit('adminRefundUpdated', {
+                orderId: updatedOrder._id,
+                refundStatus: updatedOrder.refundStatus,
+                status: 'CANCELLED'
+            });
+            io.to(`order_${updatedOrder._id}`).emit('orderStatusUpdated', {
+                orderId: updatedOrder._id,
+                status: 'CANCELLED',
+                customId: updatedOrder.customId,
+            });
         }
 
         res.json({ message: 'Order Cancelled', order: updatedOrder });
@@ -915,6 +987,11 @@ const updateOrderStatus = async (req, res, next) => {
 
             if (newStatus === 'CANCELLED') {
                 order.cancellationReason = req.body.reason || 'Admin Cancelled via Status Update';
+
+                // Auto initiate refund if paid online
+                if (order.paymentMethod === 'ONLINE' && order.paymentStatus === 'PAID') {
+                    order.refundStatus = 'PENDING';
+                }
             }
 
             const updatedOrder = await order.save();
@@ -937,7 +1014,13 @@ const updateOrderStatus = async (req, res, next) => {
                     message: statusMessages[newStatus] || `Order status updated to ${newStatus}`,
                     updatedAt: new Date().toISOString(),
                 });
-                console.log(`[Socket] Emitted 'orderStatusUpdated' for Order #${order.customId} -> ${newStatus}`);
+
+                // Emitting globally so Admin board live-refreshes
+                io.emit('adminOrderUpdated', { orderId: order._id, status: newStatus });
+                if (newStatus === 'CANCELLED') {
+                    io.emit('adminRefundUpdated', { orderId: order._id, status: newStatus, refundStatus: updatedOrder.refundStatus });
+                }
+                console.log(`[Socket] Emitted 'orderStatusUpdated' & 'adminOrderUpdated' for Order #${order.customId} -> ${newStatus}`);
             }
 
             // Send Email Notification

@@ -131,6 +131,22 @@ const orderSchema = new mongoose.Schema(
         deliveryInstruction: {
             type: String, // Special instructions from user (e.g. "Leave at door", "Dont ring bell")
         },
+        refundStatus: {
+            type: String,
+            enum: ['NO_REFUND', 'PENDING', 'PROCESSED'],
+            default: 'NO_REFUND'
+        },
+        refundProcessedAt: {
+            type: Date
+        },
+        paymentDetails: {
+            method: { type: String },
+            upiId: { type: String },
+            cardNetwork: { type: String },
+            cardLast4: { type: String },
+            wallet: { type: String },
+            bank: { type: String }
+        }
     },
     {
         timestamps: true,
