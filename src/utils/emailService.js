@@ -1,20 +1,8 @@
-const nodemailer = require('nodemailer');
+const { Resend } = require('resend');
 
 const sendOrderConfirmation = async (email, order) => {
     try {
-        // Create a transporter using Ethereal (for testing)
-        // In production, use a real SMTP service like SendGrid, Mailgun, or Gmail
-        const testAccount = await nodemailer.createTestAccount();
-
-        const transporter = nodemailer.createTransport({
-            host: 'smtp.ethereal.email',
-            port: 587,
-            secure: false, // true for 465, false for other ports
-            auth: {
-                user: testAccount.user,
-                pass: testAccount.pass,
-            },
-        });
+        const resend = new Resend(process.env.RESEND_API_KEY);
 
         const output = `
       <h3>Thank you for your order!</h3>
@@ -37,17 +25,19 @@ const sendOrderConfirmation = async (email, order) => {
       <p>We are preparing your food!</p>
     `;
 
-        // Send mail with defined transport object
-        const info = await transporter.sendMail({
-            from: '"Food Delivery App" <no-reply@fooddelivery.com>', // sender address
+        const { data, error } = await resend.emails.send({
+            from: process.env.EMAIL_FROM || 'onboarding@resend.dev',
             to: email, // list of receivers
             subject: 'Order Confirmation', // Subject line
-            text: `Your order ${order._id} has been placed.`, // plain text body
             html: output, // html body
         });
 
-        console.log('Message sent: %s', info.messageId);
-        console.log('Preview URL: %s', nodemailer.getTestMessageUrl(info));
+        if (error) {
+            console.error('Error sending email:', error);
+            return;
+        }
+
+        console.log('Message sent: %s', data?.id);
     } catch (error) {
         console.error('Error sending email:', error);
     }
