@@ -799,7 +799,9 @@ const cancelOrder = async (req, res, next) => {
 // @access  Private
 const getMyOrders = async (req, res, next) => {
     try {
-        const orders = await Order.find({ customer: req.user._id }).sort({ createdAt: -1 });
+        const orders = await Order.find({ customer: req.user._id })
+            .populate('items.product', 'name imageURL image')
+            .sort({ createdAt: -1 });
         res.json(orders);
     } catch (error) {
         next(error);

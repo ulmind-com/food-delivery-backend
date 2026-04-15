@@ -1,4 +1,4 @@
-const nodemailer = require('nodemailer');
+const { Resend } = require('resend');
 const hbs = require('handlebars');
 const fs = require('fs-extra');
 const path = require('path');
@@ -25,28 +25,32 @@ const generateInvoicePDF = async (htmlContent) => {
 
 const sendEmail = async (to, subject, templateName, data, attachments = []) => {
   try {
-    const transporter = nodemailer.createTransport({
-      service: 'gmail',
-      auth: {
-        user: process.env.EMAIL_USER,
-        pass: process.env.EMAIL_PASS,
-      },
-    });
-
+    const resend = new Resend(process.env.RESEND_API_KEY);
     const html = await compileTemplate(templateName, data);
 
+    const formattedAttachments = attachments.map(att => ({
+      filename: att.filename,
+      content: att.content
+    }));
+
     const mailOptions = {
-      from: process.env.EMAIL_USER,
+      from: process.env.EMAIL_FROM || 'onboarding@resend.dev', // Ensure you use a verified domain here in production e.g. 'orders@yourdomain.com'
       to,
       subject,
       html,
-      attachments,
+      attachments: formattedAttachments.length > 0 ? formattedAttachments : undefined,
     };
 
-    await transporter.sendMail(mailOptions);
-    console.log(`Email '${subject}' sent to ${to}`);
+    const { data: responseData, error } = await resend.emails.send(mailOptions);
+
+    if (error) {
+      console.error(`Error sending email to ${to}:`, error);
+      return;
+    }
+    
+    console.log(`Email '${subject}' sent to ${to}. Resend ID: ${responseData?.id}`);
   } catch (error) {
-    console.error(`Error sending email to ${to}:`, error);
+    console.error(`Exception sending email to ${to}:`, error);
   }
 };
 
