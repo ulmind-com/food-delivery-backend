@@ -89,6 +89,17 @@ const sendMessageAsUser = async (req, res, next) => {
             message: savedMsg,
         });
 
+        // Push Notification for Admins
+        try {
+            const { sendChatNotification } = require('../services/notificationService');
+            const admins = await User.find({ role: 'Admin' }).select('_id');
+            const adminIds = admins.map(a => a._id.toString());
+            if (adminIds.length > 0) {
+                const preview = text ? (text.length > 30 ? text.substring(0, 30) + '...' : text) : 'Sent an image';
+                sendChatNotification(adminIds, req.user.name, preview).catch(e => console.error("Admin Chat Push Error:", e));
+            }
+        } catch (e) { console.error("Failed to push chat to admins:", e); }
+
         // Also emit to user's own room so multiple tabs stay in sync
         emitChatEvent(req, 'chatMessage', `chat_${chat._id}`, {
             chatId: chat._id,
@@ -187,6 +198,15 @@ const sendMessageAsAdmin = async (req, res, next) => {
             chatId: chat._id,
             message: savedMsg,
         });
+
+        // Push Notification for User
+        try {
+            const { sendChatNotification } = require('../services/notificationService');
+            if (chat.user) {
+                const preview = text ? (text.length > 30 ? text.substring(0, 30) + '...' : text) : 'Sent an image';
+                sendChatNotification([chat.user.toString()], 'Admin', preview).catch(e => console.error("User Chat Push Error:", e));
+            }
+        } catch (e) { console.error("Failed to push chat to user:", e); }
 
         // Also emit to admin room so other admin tabs stay in sync
         emitChatEvent(req, 'chatMessage', 'admin_chat', {
