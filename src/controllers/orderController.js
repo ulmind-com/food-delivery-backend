@@ -647,6 +647,16 @@ const addOrderItems = async (req, res, next) => {
             io.emit('newOrder', createdOrder);
         }
 
+        // Push Notification for Admins (Loud Alert)
+        try {
+            const { sendAdminOrderNotification } = require('../services/notificationService');
+            const admins = await User.find({ role: 'Admin' }).select('_id');
+            const adminIds = admins.map(admin => admin._id.toString());
+            if (adminIds.length > 0) {
+                sendAdminOrderNotification(adminIds, createdOrder._id).catch(e => console.error("Admin Push Error:", e));
+            }
+        } catch (e) { console.error("Failed to fetch admins for Push:", e); }
+
         const orderResponse = createdOrder.toObject();
 
         res.status(201).json(orderResponse);
@@ -1079,6 +1089,16 @@ const updateOrderStatus = async (req, res, next) => {
                     tasks.push(sendOrderCancelledEmail(populatedOrder, populatedOrder.customer, reason));
                 } else if (['ACCEPTED', 'OUT_FOR_DELIVERY'].includes(newStatus)) {
                     tasks.push(sendOrderStatusEmail(populatedOrder, populatedOrder.customer));
+                }
+
+                // Add Push Notification for Customer Order Status Update
+                try {
+                    const { sendOrderStatusNotification } = require('../services/notificationService');
+                    if (populatedOrder.customer._id) {
+                        tasks.push(sendOrderStatusNotification(populatedOrder.customer._id, newStatus, populatedOrder._id));
+                    }
+                } catch (e) {
+                    console.error("[Notification] OneSignal Push Error (Customer Status Update):", e);
                 }
 
                 // Note: Promise.allSettled logic below might miss the async PDF tasks if we don't await them.
