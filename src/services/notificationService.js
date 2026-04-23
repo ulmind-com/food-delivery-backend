@@ -48,37 +48,57 @@ const sendPushNotification = async (targetUserIds, header, message, data, option
 const sendAdminOrderNotification = async (adminIds, orderId) => {
   return await sendPushNotification(
     adminIds,
-    "New Order Received!",
-    `Order #${String(orderId).slice(-6)} has been placed. Please accept it ASAP.`,
+    "🚨 NEW ORDER ALERT!",
+    `Order #${String(orderId).slice(-6)} has been placed! Don't keep them waiting, chef! 👨‍🍳🔥`,
     { orderId, type: 'NEW_ORDER' },
     {
-      // Custom Sound logic for Android & iOS
-      android_channel_id: "admin_alerts_channel", // (Optional, can be setup in dashboard)
+      // Custom category explicitly defined with OneSignal UUID
+      android_channel_id: process.env.ONESIGNAL_ADMIN_CHANNEL_ID,
       android_sound: "admin_loud",
-      ios_sound: "admin_loud.wav"
+      ios_sound: "admin_loud.wav",
+      // These options ensure the notification pops up heads-up directly
+      priority: 10,
+      android_visibility: 1
     }
   );
 };
 
 const sendOrderStatusNotification = async (userId, status, orderId) => {
   const statusMessages = {
-    'ACCEPTED': 'Your order has been confirmed by the restaurant!',
-    'PREPARING': 'Your food is being prepared.',
-    'OUT_FOR_DELIVERY': 'Your order is out for delivery!',
-    'DELIVERED': 'Your order has been delivered. Enjoy!',
-    'CANCELLED': 'Your order was cancelled.'
+    'ACCEPTED': {
+      title: "✅ Order Confirmed!",
+      body: "Woohoo! We've accepted your order. Our chefs are firing up the stoves now! 🍳🔥"
+    },
+    'PREPARING': {
+      title: "🧑‍🍳 Sizzling in the Kitchen!",
+      body: "Your delicious food is currently being prepared with love! Hang tight! 🥘✨"
+    },
+    'OUT_FOR_DELIVERY': {
+      title: "🚀 Out for Delivery!",
+      body: "Knock knock! Your hunger savior is on the way with your hot meal! 🏍️💨"
+    },
+    'DELIVERED': {
+      title: "🍱 Grab Your Fork!",
+      body: "Your order has been safely delivered! Bon Appétit! Don't forget to rate us! 🌟🍽️"
+    },
+    'CANCELLED': {
+      title: "❌ Order Cancelled",
+      body: "Oops! We're sorry, but your order couldn't be processed this time. 😔 Refund initiated if paid!"
+    }
   };
   
-  const msg = statusMessages[status] || `Your order status changed to ${status}`;
+  const content = statusMessages[status] || { title: "📦 Order Update", body: `Your order status changed to ${status}` };
   
   return await sendPushNotification(
     [userId],
-    "Order Update",
-    msg,
+    content.title,
+    content.body,
     { orderId, type: 'ORDER_UPDATE' },
     {
+      android_channel_id: process.env.ONESIGNAL_ORDER_CHANNEL_ID,
       android_sound: "order_update",
-      ios_sound: "order_update.wav"
+      ios_sound: "order_update.wav",
+      priority: 10
     }
   );
 };
@@ -87,12 +107,14 @@ const sendChatNotification = async (targetUserIds, senderName, messageText) => {
   const targets = Array.isArray(targetUserIds) ? targetUserIds : [targetUserIds];
   return await sendPushNotification(
     targets,
-    `New Message from ${senderName}`,
-    messageText,
+    `💬 Message from ${senderName}`,
+    `"${messageText.length > 50 ? messageText.slice(0, 50) + '...' : messageText}"`,
     { type: 'CHAT_MESSAGE' },
     {
+      android_channel_id: process.env.ONESIGNAL_CHAT_CHANNEL_ID,
       android_sound: "chat_alert",
-      ios_sound: "chat_alert.wav"
+      ios_sound: "chat_alert.wav",
+      priority: 10
     }
   );
 };
