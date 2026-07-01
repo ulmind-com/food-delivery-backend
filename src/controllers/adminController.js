@@ -1,6 +1,7 @@
 const Order = require('../models/Order');
 const User = require('../models/User');
 const Product = require('../models/Product');
+const { paginate, isPaginated } = require('../utils/paginate');
 
 // @desc    Get Admin Dashboard Stats
 // @route   GET /api/admin/dashboard
@@ -445,11 +446,17 @@ const createPOSOrder = async (req, res, next) => {
 // @access  Private/Admin
 const getPOSOrders = async (req, res, next) => {
     try {
-        // Find orders explicitly created via POS
-        const posOrders = await Order.find({ orderType: 'POS' })
+        const query = { orderType: 'POS' };
+        const populate = [{ path: 'items.product', select: 'name imageURL isVeg type' }];
+
+        if (isPaginated(req)) {
+            const result = await paginate(Order, { req, query, sort: { createdAt: -1 }, populate });
+            return res.json(result);
+        }
+
+        const posOrders = await Order.find(query)
             .populate('items.product', 'name imageURL isVeg type')
             .sort({ createdAt: -1 });
-
         res.json(posOrders);
     } catch (error) {
         next(error);

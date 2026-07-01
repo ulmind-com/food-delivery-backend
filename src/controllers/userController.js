@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const User = require('../models/User');
 const Order = require('../models/Order');
+const { paginate, isPaginated, escapeRegex } = require('../utils/paginate');
 
 // Helper to resolve ID
 const resolveId = (id) => {
@@ -89,7 +90,19 @@ const updateUserProfile = async (req, res, next) => {
 // @access  Private/Admin
 const getUsers = async (req, res, next) => {
     try {
-        const users = await User.find({});
+        const { search } = req.query;
+        const query = {};
+        if (search && String(search).trim()) {
+            const rx = new RegExp(escapeRegex(String(search).trim()), 'i');
+            query.$or = [{ name: rx }, { email: rx }, { mobile: rx }];
+        }
+
+        if (isPaginated(req)) {
+            const result = await paginate(User, { req, query, sort: { createdAt: -1 }, select: '-password' });
+            return res.json(result);
+        }
+
+        const users = await User.find(query);
         res.json(users);
     } catch (error) {
         next(error);

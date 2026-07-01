@@ -1,5 +1,6 @@
 const Review = require('../models/Review');
 const Order = require('../models/Order');
+const { paginate, isPaginated } = require('../utils/paginate');
 
 // @desc    Create new review
 // @route   POST /api/reviews
@@ -86,15 +87,26 @@ const getReviewStats = async (req, res, next) => {
 // @access  Private/Admin
 const getAllReviews = async (req, res, next) => {
     try {
+        const populate = [
+            { path: 'user', select: 'name email profileImage' },
+            {
+                path: 'order',
+                select: 'customId finalAmount items',
+                populate: { path: 'items.product', select: 'name imageURL' },
+            },
+        ];
+
+        if (isPaginated(req)) {
+            const result = await paginate(Review, { req, query: {}, sort: { createdAt: -1 }, populate });
+            return res.json(result);
+        }
+
         const reviews = await Review.find({})
             .populate('user', 'name email profileImage')
             .populate({
                 path: 'order',
                 select: 'customId finalAmount items',
-                populate: {
-                    path: 'items.product',
-                    select: 'name imageURL'
-                }
+                populate: { path: 'items.product', select: 'name imageURL' },
             })
             .sort({ createdAt: -1 });
         res.json(reviews);
