@@ -7,6 +7,7 @@ const User = require('../models/User'); // Moved to top
 const Product = require('../models/Product'); // Moved to top
 
 const { calculateDeliveryFee, getOrderDistance } = require('../utils/distanceService');
+const { paginate, isPaginated, escapeRegex } = require('../utils/paginate');
 
 // Helper to resolve ID
 const resolveId = (id) => {
@@ -860,49 +861,77 @@ const getOrderById = async (req, res, next) => {
 // @desc    Get all orders
 // @route   GET /api/admin/orders
 // @access  Private/Admin
-const getOrders = async (req, res, next) => {
-    try {
-        const orders = await Order.find({ orderType: { $ne: 'POS' } })
-            .sort({ createdAt: -1 })
-            .populate('customer', 'id name customId mobile')
-            .populate('items.product', 'name customId');
-
-        // Extract unique customer IDs
-        const customerIds = [...new Set(orders
-            .map(o => o.customer?._id?.toString())
-            .filter(Boolean)
-        )];
-
-        // Run a single aggregation query to get counts for all these customers
-        const counts = await Order.aggregate([
+// Helper: attach each order's customer's historical (non-cancelled) order count
+const attachCustomerOrderCounts = async (orders) => {
+    const customerIds = [...new Set(orders.map(o => o.customer?._id?.toString()).filter(Boolean))];
+    const counts = customerIds.length
+        ? await Order.aggregate([
             {
                 $match: {
                     customer: { $in: customerIds.map(id => new mongoose.Types.ObjectId(id)) },
-                    orderStatus: { $ne: 'CANCELLED' }
-                }
+                    orderStatus: { $ne: 'CANCELLED' },
+                },
             },
-            {
-                $group: {
-                    _id: "$customer",
-                    count: { $sum: 1 }
-                }
-            }
-        ]);
+            { $group: { _id: '$customer', count: { $sum: 1 } } },
+        ])
+        : [];
+    const countMap = {};
+    counts.forEach(c => { countMap[c._id.toString()] = c.count; });
+    return orders.map(order => {
+        const orderObj = order.toObject();
+        const cid = orderObj.customer?._id?.toString();
+        orderObj.customerOrderCount = cid ? (countMap[cid] || 0) : 0;
+        return orderObj;
+    });
+};
 
-        // Map count by customer ID for O(1) lookup
-        const countMap = {};
-        counts.forEach(c => {
-            countMap[c._id.toString()] = c.count;
-        });
+const getOrders = async (req, res, next) => {
+    try {
+        // Build query with optional server-side status + search filters
+        const query = { orderType: { $ne: 'POS' } };
+        const { status, search } = req.query;
+        if (status && status !== 'ALL') query.orderStatus = String(status).toUpperCase();
+        if (search && String(search).trim()) {
+            const rx = new RegExp(escapeRegex(String(search).trim()), 'i');
+            const users = await User.find({ $or: [{ name: rx }, { mobile: rx }] }).select('_id');
+            query.$or = [{ customId: rx }, { customer: { $in: users.map(u => u._id) } }];
+        }
 
-        // Attach historical order count
-        const ordersWithCount = orders.map(order => {
-            const orderObj = order.toObject();
-            const cid = orderObj.customer?._id?.toString();
-            orderObj.customerOrderCount = cid ? (countMap[cid] || 0) : 0;
-            return orderObj;
-        });
+        const populate = [
+            { path: 'customer', select: 'id name customId mobile' },
+            { path: 'items.product', select: 'name customId' },
+        ];
 
+        // Paginated mode (opt-in via ?page) → { data, page, limit, total, totalPages, hasMore, counts, totalOrders, revenue }
+        if (isPaginated(req)) {
+            const result = await paginate(Order, {
+                req, query, sort: { createdAt: -1 }, populate, transform: attachCustomerOrderCounts,
+            });
+
+            // Accurate totals across ALL non-POS orders (for summary cards + status pill counts),
+            // independent of the current page / status filter.
+            const [statusAgg, revAgg] = await Promise.all([
+                Order.aggregate([
+                    { $match: { orderType: { $ne: 'POS' } } },
+                    { $group: { _id: '$orderStatus', c: { $sum: 1 } } },
+                ]),
+                Order.aggregate([
+                    { $match: { orderType: { $ne: 'POS' }, orderStatus: { $ne: 'CANCELLED' } } },
+                    { $group: { _id: null, rev: { $sum: '$finalAmount' } } },
+                ]),
+            ]);
+            const counts = {};
+            let totalOrders = 0;
+            statusAgg.forEach(s => { counts[s._id] = s.c; totalOrders += s.c; });
+
+            return res.json({ ...result, counts, totalOrders, revenue: revAgg[0]?.rev || 0 });
+        }
+
+        // Legacy mode (no ?page) → full array, unchanged behaviour
+        const orders = await Order.find(query).sort({ createdAt: -1 })
+            .populate('customer', 'id name customId mobile')
+            .populate('items.product', 'name customId');
+        const ordersWithCount = await attachCustomerOrderCounts(orders);
         res.json(ordersWithCount);
     } catch (error) {
         next(error);

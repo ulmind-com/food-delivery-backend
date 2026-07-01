@@ -1,4 +1,5 @@
 const Vlog = require('../models/Vlog');
+const { paginate, isPaginated } = require('../utils/paginate');
 
 // @desc    Create a new Vlog/Post
 // @route   POST /api/vlogs
@@ -32,6 +33,10 @@ const createVlog = async (req, res, next) => {
 // @access  Private/Admin
 const getAllVlogsAdmin = async (req, res, next) => {
     try {
+        if (isPaginated(req)) {
+            const result = await paginate(Vlog, { req, query: {}, sort: { createdAt: -1 } });
+            return res.json(result);
+        }
         const vlogs = await Vlog.find({}).sort({ createdAt: -1 });
         res.json(vlogs);
     } catch (error) {
