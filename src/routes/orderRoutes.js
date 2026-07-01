@@ -12,7 +12,8 @@ const {
     initiateCheckout,
     updatePaymentStatus,
     updatePreparationTime,
-    getOrdersByStatus
+    getOrdersByStatus,
+    getOrderStats
 } = require('../controllers/orderController');
 const { createPaymentOrder } = require('../controllers/paymentController');
 const { protect, admin } = require('../middleware/authMiddleware');
@@ -368,6 +369,8 @@ router.route('/orders/calc-fee').post(calcFee);
  *         description: Not authorized as admin
  */
 router.route('/admin/orders').get(protect, admin, getOrders);
+// NOTE: must be registered BEFORE '/admin/orders/:status' so "stats" isn't treated as a status
+router.route('/admin/orders/stats').get(protect, admin, getOrderStats);
 
 /**
  * @swagger

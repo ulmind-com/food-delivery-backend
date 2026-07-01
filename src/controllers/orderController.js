@@ -954,6 +954,31 @@ const getOrders = async (req, res, next) => {
     }
 };
 
+// @desc    Get admin order stats (counts per status + revenue) straight from DB
+// @route   GET /api/admin/orders/stats
+// @access  Private/Admin
+const getOrderStats = async (req, res, next) => {
+    try {
+        const [statusAgg, revAgg, pendingRefunds] = await Promise.all([
+            Order.aggregate([
+                { $match: { orderType: { $ne: 'POS' } } },
+                { $group: { _id: '$orderStatus', c: { $sum: 1 } } },
+            ]),
+            Order.aggregate([
+                { $match: { orderType: { $ne: 'POS' }, orderStatus: { $ne: 'CANCELLED' } } },
+                { $group: { _id: null, rev: { $sum: '$finalAmount' } } },
+            ]),
+            Order.countDocuments({ orderType: { $ne: 'POS' }, orderStatus: 'CANCELLED', paymentMethod: 'ONLINE', paymentStatus: 'PAID', refundStatus: 'PENDING' }),
+        ]);
+        const counts = {};
+        let totalOrders = 0;
+        statusAgg.forEach(s => { counts[s._id] = s.c; totalOrders += s.c; });
+        res.json({ counts, totalOrders, revenue: revAgg[0]?.rev || 0, pendingRefunds });
+    } catch (error) {
+        next(error);
+    }
+};
+
 // @desc    Get orders by status
 // @route   GET /api/admin/orders/:status
 // @access  Private/Admin
@@ -1260,6 +1285,7 @@ module.exports = {
     getMyOrders,
     getOrderById,
     getOrders,
+    getOrderStats,
     updateOrderStatus,
     calcFee,
     cancelOrder,
