@@ -887,10 +887,25 @@ const attachCustomerOrderCounts = async (orders) => {
 
 const getOrders = async (req, res, next) => {
     try {
-        // Build query with optional server-side status + search filters
+        // Build query with optional server-side filters (status / search / date / refunds)
         const query = { orderType: { $ne: 'POS' } };
-        const { status, search } = req.query;
-        if (status && status !== 'ALL') query.orderStatus = String(status).toUpperCase();
+        const { status, search, startDate, endDate, refunds } = req.query;
+
+        if (refunds === 'true' || refunds === '1') {
+            // Refund-eligible: cancelled online orders that were paid
+            query.orderStatus = 'CANCELLED';
+            query.paymentMethod = 'ONLINE';
+            query.paymentStatus = 'PAID';
+        } else if (status && status !== 'ALL') {
+            query.orderStatus = String(status).toUpperCase();
+        }
+
+        if (startDate || endDate) {
+            query.createdAt = {};
+            if (startDate) query.createdAt.$gte = new Date(`${startDate}T00:00:00`);
+            if (endDate) query.createdAt.$lte = new Date(`${endDate}T23:59:59`);
+        }
+
         if (search && String(search).trim()) {
             const rx = new RegExp(escapeRegex(String(search).trim()), 'i');
             const users = await User.find({ $or: [{ name: rx }, { mobile: rx }] }).select('_id');
@@ -910,7 +925,7 @@ const getOrders = async (req, res, next) => {
 
             // Accurate totals across ALL non-POS orders (for summary cards + status pill counts),
             // independent of the current page / status filter.
-            const [statusAgg, revAgg] = await Promise.all([
+            const [statusAgg, revAgg, pendingRefunds] = await Promise.all([
                 Order.aggregate([
                     { $match: { orderType: { $ne: 'POS' } } },
                     { $group: { _id: '$orderStatus', c: { $sum: 1 } } },
@@ -919,12 +934,13 @@ const getOrders = async (req, res, next) => {
                     { $match: { orderType: { $ne: 'POS' }, orderStatus: { $ne: 'CANCELLED' } } },
                     { $group: { _id: null, rev: { $sum: '$finalAmount' } } },
                 ]),
+                Order.countDocuments({ orderType: { $ne: 'POS' }, orderStatus: 'CANCELLED', paymentMethod: 'ONLINE', paymentStatus: 'PAID', refundStatus: 'PENDING' }),
             ]);
             const counts = {};
             let totalOrders = 0;
             statusAgg.forEach(s => { counts[s._id] = s.c; totalOrders += s.c; });
 
-            return res.json({ ...result, counts, totalOrders, revenue: revAgg[0]?.rev || 0 });
+            return res.json({ ...result, counts, totalOrders, revenue: revAgg[0]?.rev || 0, pendingRefunds });
         }
 
         // Legacy mode (no ?page) → full array, unchanged behaviour
@@ -933,6 +949,31 @@ const getOrders = async (req, res, next) => {
             .populate('items.product', 'name customId');
         const ordersWithCount = await attachCustomerOrderCounts(orders);
         res.json(ordersWithCount);
+    } catch (error) {
+        next(error);
+    }
+};
+
+// @desc    Get admin order stats (counts per status + revenue) straight from DB
+// @route   GET /api/admin/orders/stats
+// @access  Private/Admin
+const getOrderStats = async (req, res, next) => {
+    try {
+        const [statusAgg, revAgg, pendingRefunds] = await Promise.all([
+            Order.aggregate([
+                { $match: { orderType: { $ne: 'POS' } } },
+                { $group: { _id: '$orderStatus', c: { $sum: 1 } } },
+            ]),
+            Order.aggregate([
+                { $match: { orderType: { $ne: 'POS' }, orderStatus: { $ne: 'CANCELLED' } } },
+                { $group: { _id: null, rev: { $sum: '$finalAmount' } } },
+            ]),
+            Order.countDocuments({ orderType: { $ne: 'POS' }, orderStatus: 'CANCELLED', paymentMethod: 'ONLINE', paymentStatus: 'PAID', refundStatus: 'PENDING' }),
+        ]);
+        const counts = {};
+        let totalOrders = 0;
+        statusAgg.forEach(s => { counts[s._id] = s.c; totalOrders += s.c; });
+        res.json({ counts, totalOrders, revenue: revAgg[0]?.rev || 0, pendingRefunds });
     } catch (error) {
         next(error);
     }
@@ -1244,6 +1285,7 @@ module.exports = {
     getMyOrders,
     getOrderById,
     getOrders,
+    getOrderStats,
     updateOrderStatus,
     calcFee,
     cancelOrder,
