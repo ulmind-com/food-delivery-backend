@@ -7,6 +7,13 @@ const {
     getHeroVideos,
     addHeroVideo,
     deleteHeroVideo,
+    getMakingVideo,
+    setMakingVideo,
+    deleteMakingVideo,
+    getGalleryImages,
+    addGalleryImage,
+    deleteGalleryImage,
+    reorderGalleryImages,
 } = require('../controllers/restaurantController');
 const { protect, admin } = require('../middleware/authMiddleware');
 
@@ -259,5 +266,90 @@ router.route('/videos')
  *         description: Not authorized as admin
  */
 router.delete('/videos/:index', protect, admin, deleteHeroVideo);
+
+/**
+ * @swagger
+ * /api/restaurant/making-video:
+ *   get:
+ *     summary: Get the "how it's made" scroll-sequence video
+ *     tags: [Restaurant]
+ *     description: |
+ *       Returns the single video that drives the scroll-scrubbed cooking sequence on the
+ *       homepage. Separate from `heroVideos` so it never joins the hero rotation.
+ *       Public endpoint.
+ *     responses:
+ *       200:
+ *         description: The making-of video URL and optional title (both null when unset)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 url:
+ *                   type: string
+ *                   nullable: true
+ *                   example: "https://res.cloudinary.com/.../food-delivery-videos/abc123.mp4"
+ *                 title:
+ *                   type: string
+ *                   nullable: true
+ *                   example: "How we cook our biryani"
+ *   put:
+ *     summary: Set the "how it's made" scroll-sequence video (Admin)
+ *     tags: [Restaurant]
+ *     security:
+ *       - bearerAuth: []
+ *     description: |
+ *       **Workflow:** upload the video via `POST /api/upload/video` to get a Cloudinary URL,
+ *       then send that URL here. A Cloudinary URL is strongly preferred — the frontend
+ *       extracts still frames from it to build the scroll sequence.
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - url
+ *             properties:
+ *               url:
+ *                 type: string
+ *                 description: Cloudinary video URL from POST /api/upload/video
+ *               title:
+ *                 type: string
+ *                 description: Optional heading shown over the sequence
+ *     responses:
+ *       200:
+ *         description: Saved
+ *       400:
+ *         description: Video URL is required
+ *       401:
+ *         description: Not authorized
+ *       403:
+ *         description: Not authorized as admin
+ *   delete:
+ *     summary: Remove the "how it's made" video (Admin)
+ *     tags: [Restaurant]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Removed
+ *       401:
+ *         description: Not authorized
+ *       403:
+ *         description: Not authorized as admin
+ */
+router.route('/making-video')
+    .get(getMakingVideo)
+    .put(protect, admin, setMakingVideo)
+    .delete(protect, admin, deleteMakingVideo);
+
+// ─── Gallery Images ───────────────────────────────
+router.route('/gallery')
+    .get(getGalleryImages)
+    .post(protect, admin, addGalleryImage);
+
+router.put('/gallery/reorder', protect, admin, reorderGalleryImages);
+router.delete('/gallery/:index', protect, admin, deleteGalleryImage);
 
 module.exports = router;

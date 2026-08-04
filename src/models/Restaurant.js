@@ -65,6 +65,16 @@ const restaurantSchema = new mongoose.Schema(
             type: String,
             default: null, // Contact number for the restaurant
         },
+        // Drives the scroll-scrubbed "how it's made" sequence on the homepage.
+        // Kept separate from heroVideos so it never joins the hero rotation.
+        makingVideo: {
+            type: String,
+            default: null,
+        },
+        makingVideoTitle: {
+            type: String,
+            default: null,
+        },
         heroVideos: {
             type: [String],
             default: [],
@@ -73,6 +83,17 @@ const restaurantSchema = new mongoose.Schema(
                     return arr.length <= 3;
                 },
                 message: 'Maximum 3 hero videos allowed',
+            },
+        },
+        // Admin-managed gallery images shown on the home page "Our Moments" section.
+        galleryImages: {
+            type: [String],
+            default: [],
+            validate: {
+                validator: function (arr) {
+                    return arr.length <= 20;
+                },
+                message: 'Maximum 20 gallery images allowed',
             },
         },
     },
